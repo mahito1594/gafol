@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+import { project } from "./projection.ts";
+import { evidence, events, INIT, type RawBody, option, topic } from "./test-support.ts";
+
+const board = (...bodies: RawBody[]) => {
+  const p = project(events(...bodies));
+  if (!p.board) throw new Error("no board");
+  return { board: p.board, rejected: p.rejected };
+};
+
+const codes = (r: { rejected: readonly { error: { code: string } }[] }) => r.rejected.map((x) => x.error.code);
+
+describe("project", () => {
+  it("starts an active session from session_init", () => {
+    const { board: b } = board(INIT);
+    expect(b.state).toBe("active");
+    expect(b.topics).toEqual([]);
+    expect(b.last_seq).toBe(1);
+  });
+
+  it("rejects everything before session_init", () => {
+    const p = project(events(topic("T1"), INIT));
+    expect(p.rejected.map((r) => r.error.code)).toEqual(["not_initialized"]);
+    expect(p.board?.topics).toEqual([]);
+  });
+
+  it("keeps options, evidence and responses on partial topic_upsert", () => {
+    const { board: b } = board(
+      INIT,
+      topic("T1", { summary: "first" }),
+      option("T1", "A"),
+      evidence("T1", "E1", "docs"),
+      { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "question", comment: "why?" }] },
+      { event: "topic_upsert", topic_id: "T1", summary: "second" },
+    );
+    const t = b.topics[0]!;
+    expect(t.title).toBe("Topic T1");
+    expect(t.summary).toBe("second");
+    expect(t.options.map((o) => o.id)).toEqual(["A"]);
+    expect(t.evidence.map((e) => e.id)).toEqual(["E1"]);
+    expect(t.responses).toHaveLength(1);
+  });
+
+  it("requires a title for a new topic", () => {
+    expect(codes(board(INIT, { event: "topic_upsert", topic_id: "T1" }))).toEqual(["title_required"]);
+  });
+
+  it("rejects duplicate option ids and keeps registration order", () => {
+    const r = board(INIT, topic("T1"), option("T1", "A"), option("T1", "B", true), {
+      ...option("T1", "A"),
+      option: { id: "A", label: "overwrite", gain: "", lose: "", break_cond: "", reversibility: "" },
+    });
+    expect(codes(r)).toEqual(["option_duplicate"]);
+    expect(r.board.topics[0]!.options.map((o) => [o.id, o.label])).toEqual([
+      ["A", "Option A"],
+      ["B", "Option B"],
+    ]);
+  });
+
+  it("checks that the parent exists and rejects cycles", () => {
+    const r = board(
+      INIT,
+      topic("T1"),
+      topic("T1.1", { parent_id: "T1" }),
+      topic("T2", { parent_id: "T9" }),
+      { event: "topic_upsert", topic_id: "T1", parent_id: "T1.1" },
+      { event: "topic_upsert", topic_id: "T1", parent_id: "T1" },
+    );
+    expect(codes(r)).toEqual(["parent_not_found", "parent_cycle", "parent_cycle"]);
+    expect(r.board.topics.map((t) => [t.id, t.parent_id])).toEqual([
+      ["T1", null],
+      ["T1.1", "T1"],
+    ]);
+  });
+
+  it("upgrades evidence with evidence_update", () => {
+    const { board: b } = board(INIT, topic("T1"), evidence("T1", "E1", "unverified"), {
+      event: "evidence_update",
+      topic_id: "T1",
+      evidence_id: "E1",
+      level: "primary",
+    });
+    expect(b.topics[0]!.evidence[0]).toMatchObject({ id: "E1", level: "primary", text: "evidence E1" });
+  });
+
+  describe("status_change", () => {
+    it("sets and clears the decision", () => {
+      const decided = board(INIT, topic("T1"), option("T1", "A"), {
+        event: "status_change",
+        topic_id: "T1",
+        status: "decided",
+        chosen_option: "A",
+        reason: "cheap",
+      });
+      expect(decided.board.topics[0]).toMatchObject({
+        status: "decided",
+        decided_option: "A",
+        decided_reason: "cheap",
+      });
+      const reopened = board(
+        INIT,
+        topic("T1"),
+        option("T1", "A"),
+        { event: "status_change", topic_id: "T1", status: "decided", chosen_option: "A" },
+        { event: "status_change", topic_id: "T1", status: "open" },
+      );
+      expect(reopened.board.topics[0]).toMatchObject({ status: "open", decided_option: null, decided_reason: null });
+    });
+
+    it("requires an existing option when the topic has options", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        option("T1", "A"),
+        { event: "status_change", topic_id: "T1", status: "decided" },
+        { event: "status_change", topic_id: "T1", status: "decided", chosen_option: "Z" },
+      );
+      expect(codes(r)).toEqual(["option_required", "option_not_found"]);
+    });
+  });
+
+  describe("human_submit", () => {
+    const base = [
+      INIT,
+      topic("T1"),
+      option("T1", "A"),
+      option("T1", "B"),
+      topic("T2", { status: "proposed" }),
+      topic("T3"),
+      topic("T4", { status: "investigating" }),
+    ] as const;
+
+    it("applies the four actions and records responses", () => {
+      const { board: b } = board(...base, {
+        event: "human_submit",
+        actor: "human",
+        responses: [
+          { topic_id: "T1", action: "decide", chosen_option: "B", comment: "B is safer" },
+          { topic_id: "T2", action: "question", comment: "what about X?" },
+          { topic_id: "T3", action: "defer" },
+          { topic_id: "T4", action: "question" },
+        ],
+      });
+      const [t1, t2, t3, t4] = b.topics;
+      expect(t1).toMatchObject({ status: "decided", decided_option: "B", decided_reason: "B is safer", actor: "human" });
+      expect(t2).toMatchObject({ status: "open", actor: "agent" });
+      expect(t3).toMatchObject({ status: "deferred", actor: "human" });
+      expect(t4).toMatchObject({ status: "investigating" });
+      expect(t1!.responses).toEqual([
+        {
+          seq: 8,
+          timestamp: expect.any(String),
+          actor: "human",
+          action: "decide",
+          chosen_option: "B",
+          comment: "B is safer",
+        },
+      ]);
+      expect(t2!.responses[0]).toMatchObject({ action: "question", comment: "what about X?" });
+    });
+
+    it("investigate clears an earlier decision", () => {
+      const { board: b } = board(
+        ...base,
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "decide", chosen_option: "A" }] },
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "investigate" }] },
+      );
+      expect(b.topics[0]).toMatchObject({ status: "investigating", decided_option: null, decided_reason: null });
+    });
+
+    it("rejects the whole submission when one response is invalid", () => {
+      const r = board(...base, {
+        event: "human_submit",
+        actor: "human",
+        responses: [
+          { topic_id: "T3", action: "defer" },
+          { topic_id: "T1", action: "decide", chosen_option: "Z" },
+        ],
+      });
+      expect(codes(r)).toEqual(["option_not_found"]);
+      expect(r.board.topics[2]!.status).toBe("open");
+    });
+
+    it("rejects empty and duplicate submissions", () => {
+      const r = board(
+        ...base,
+        { event: "human_submit", actor: "human", responses: [] },
+        {
+          event: "human_submit",
+          actor: "human",
+          responses: [
+            { topic_id: "T3", action: "defer" },
+            { topic_id: "T3", action: "investigate" },
+          ],
+        },
+      );
+      expect(codes(r)).toEqual(["empty_submit", "duplicate_response"]);
+    });
+  });
+
+  it("session_close defers listed topics and blocks later writes", () => {
+    const r = board(
+      INIT,
+      topic("T1"),
+      topic("T2", { status: "resolved" }),
+      { event: "session_close", deferred_ids: ["T1"] },
+      topic("T3"),
+    );
+    expect(r.board.state).toBe("closed");
+    expect(r.board.closed_at).not.toBeNull();
+    expect(r.board.topics.map((t) => t.status)).toEqual(["deferred", "resolved"]);
+    expect(codes(r)).toEqual(["session_closed"]);
+  });
+});

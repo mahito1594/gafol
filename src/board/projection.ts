@@ -1,0 +1,385 @@
+/**
+ * Projection of the event log into `BoardState`.
+ *
+ * `applyEvent` is the single place that knows which transitions are legal:
+ * command handlers append an event only if `applyEvent` accepts it, and replay
+ * skips (and reports) any event it rejects, so a hand-edited log can never
+ * corrupt the projected board.
+ */
+import { err, ok, type Result } from "../shared/result.ts";
+import type { BoardEvent, SubmittedResponse } from "./events.ts";
+import {
+  undecided,
+  type BoardState,
+  type OptionId,
+  type Topic,
+  type TopicDecision,
+  type TopicId,
+  type TopicStatus,
+} from "./model.ts";
+
+export type DomainErrorCode =
+  | "not_initialized"
+  | "already_initialized"
+  | "session_closed"
+  | "topic_not_found"
+  | "title_required"
+  | "parent_not_found"
+  | "parent_cycle"
+  | "decided_needs_status_command"
+  | "option_duplicate"
+  | "option_required"
+  | "option_not_found"
+  | "option_not_allowed"
+  | "evidence_duplicate"
+  | "evidence_not_found"
+  | "empty_submit"
+  | "duplicate_response";
+
+export type DomainError = {
+  readonly kind: "domain_error";
+  readonly code: DomainErrorCode;
+  readonly message: string;
+};
+
+const fail = (code: DomainErrorCode, message: string): Result<never, DomainError> =>
+  err({ kind: "domain_error", code, message });
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const replaceTopic = (board: BoardState, topic: Topic): BoardState => ({
+  ...board,
+  topics: board.topics.map((t) => (t.id === topic.id ? topic : t)),
+});
+
+const requireTopic = (board: BoardState, id: TopicId): Result<Topic, DomainError> => {
+  const topic = board.topics.find((t) => t.id === id);
+  return topic ? ok(topic) : fail("topic_not_found", `topic ${id} does not exist`);
+};
+
+/** True if making `parentId` the parent of `topicId` would create a cycle. */
+const createsCycle = (board: BoardState, topicId: TopicId, parentId: TopicId): boolean => {
+  const seen = new Set<TopicId>();
+  let cursor: TopicId | null = parentId;
+  while (cursor !== null) {
+    if (cursor === topicId) return true;
+    if (seen.has(cursor)) return true;
+    seen.add(cursor);
+    cursor = board.topics.find((t) => t.id === cursor)?.parent_id ?? null;
+  }
+  return false;
+};
+
+/**
+ * Validate the option chosen for a decision against the topic's options:
+ * required (and must exist) when the topic has options, forbidden otherwise.
+ */
+export const checkChosenOption = (
+  topic: Topic,
+  chosen: OptionId | undefined,
+): Result<OptionId | null, DomainError> => {
+  if (topic.options.length === 0) {
+    return chosen === undefined
+      ? ok(null)
+      : fail("option_not_allowed", `topic ${topic.id} has no options; do not pass an option`);
+  }
+  if (chosen === undefined) {
+    return fail(
+      "option_required",
+      `topic ${topic.id} has options (${topic.options.map((o) => o.id).join(", ")}); choose one`,
+    );
+  }
+  return topic.options.some((o) => o.id === chosen)
+    ? ok(chosen)
+    : fail("option_not_found", `option ${chosen} does not exist in topic ${topic.id}`);
+};
+
+/** Extract only the decision fields (so spreading a Topic does not leak them). */
+const decisionOf = (d: TopicDecision): TopicDecision =>
+  d.status === "decided"
+    ? { status: d.status, decided_option: d.decided_option, decided_reason: d.decided_reason }
+    : undecided(d.status);
+
+const decisionFor = (
+  status: TopicStatus,
+  option: OptionId | null,
+  reason: string | null,
+): TopicDecision =>
+  status === "decided"
+    ? { status, decided_option: option, decided_reason: reason }
+    : undecided(status);
+
+// ---------------------------------------------------------------------------
+// Event handlers
+// ---------------------------------------------------------------------------
+
+type Handler<E extends BoardEvent["event"]> = (
+  board: BoardState,
+  e: Extract<BoardEvent, { event: E }>,
+) => Result<BoardState, DomainError>;
+
+const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
+  if (e.status === "decided") {
+    return fail(
+      "decided_needs_status_command",
+      "status 'decided' cannot be set by topic upsert; use `gafol topic status --status decided`",
+    );
+  }
+  if (e.parent_id != null) {
+    if (!board.topics.some((t) => t.id === e.parent_id)) {
+      return fail("parent_not_found", `parent topic ${e.parent_id} does not exist`);
+    }
+    if (createsCycle(board, e.topic_id, e.parent_id)) {
+      return fail("parent_cycle", `making ${e.parent_id} the parent of ${e.topic_id} creates a cycle`);
+    }
+  }
+  const existing = board.topics.find((t) => t.id === e.topic_id);
+  if (!existing) {
+    if (e.title === undefined) {
+      return fail("title_required", `new topic ${e.topic_id} needs a title`);
+    }
+    const created: Topic = {
+      id: e.topic_id,
+      parent_id: e.parent_id ?? null,
+      title: e.title,
+      summary: e.summary ?? "",
+      ...undecided(e.status ?? "open"),
+      actor: e.actor,
+      mermaid: e.mermaid ?? null,
+      options: [],
+      evidence: [],
+      responses: [],
+      updated_at: e.timestamp,
+    };
+    return ok({ ...board, topics: [...board.topics, created] });
+  }
+  const decision: TopicDecision =
+    e.status === undefined ? existing : undecided(e.status);
+  return ok(
+    replaceTopic(board, {
+      ...existing,
+      ...decisionOf(decision),
+      parent_id: e.parent_id === undefined ? existing.parent_id : e.parent_id,
+      title: e.title ?? existing.title,
+      summary: e.summary ?? existing.summary,
+      mermaid: e.mermaid === undefined ? existing.mermaid : e.mermaid,
+      actor: e.actor,
+      updated_at: e.timestamp,
+    }),
+  );
+};
+
+const onOptionAppend: Handler<"option_append"> = (board, e) => {
+  const topic = requireTopic(board, e.topic_id);
+  if (!topic.ok) return topic;
+  if (topic.value.options.some((o) => o.id === e.option.id)) {
+    return fail(
+      "option_duplicate",
+      `option ${e.option.id} already exists in topic ${e.topic_id}; options are append-only and immutable`,
+    );
+  }
+  return ok(
+    replaceTopic(board, {
+      ...topic.value,
+      options: [...topic.value.options, e.option],
+      updated_at: e.timestamp,
+    }),
+  );
+};
+
+const onEvidenceAppend: Handler<"evidence_append"> = (board, e) => {
+  const topic = requireTopic(board, e.topic_id);
+  if (!topic.ok) return topic;
+  if (topic.value.evidence.some((x) => x.id === e.evidence.id)) {
+    return fail("evidence_duplicate", `evidence ${e.evidence.id} already exists in topic ${e.topic_id}`);
+  }
+  return ok(
+    replaceTopic(board, {
+      ...topic.value,
+      evidence: [...topic.value.evidence, e.evidence],
+      updated_at: e.timestamp,
+    }),
+  );
+};
+
+const onEvidenceUpdate: Handler<"evidence_update"> = (board, e) => {
+  const topic = requireTopic(board, e.topic_id);
+  if (!topic.ok) return topic;
+  if (!topic.value.evidence.some((x) => x.id === e.evidence_id)) {
+    return fail("evidence_not_found", `evidence ${e.evidence_id} does not exist in topic ${e.topic_id}`);
+  }
+  return ok(
+    replaceTopic(board, {
+      ...topic.value,
+      evidence: topic.value.evidence.map((x) =>
+        x.id === e.evidence_id
+          ? { ...x, level: e.level ?? x.level, text: e.text ?? x.text, ref: e.ref ?? x.ref }
+          : x,
+      ),
+      updated_at: e.timestamp,
+    }),
+  );
+};
+
+const onStatusChange: Handler<"status_change"> = (board, e) => {
+  const topic = requireTopic(board, e.topic_id);
+  if (!topic.ok) return topic;
+  let decision: TopicDecision;
+  if (e.status === "decided") {
+    const chosen = checkChosenOption(topic.value, e.chosen_option);
+    if (!chosen.ok) return chosen;
+    decision = decisionFor("decided", chosen.value, e.reason ?? null);
+  } else {
+    if (e.chosen_option !== undefined) {
+      return fail("option_not_allowed", "an option can only be passed with status 'decided'");
+    }
+    decision = undecided(e.status);
+  }
+  return ok(
+    replaceTopic(board, {
+      ...topic.value,
+      ...decision,
+      actor: e.actor,
+      updated_at: e.timestamp,
+    }),
+  );
+};
+
+/** The decision state a topic moves to when a human responds to it. */
+const decisionAfterResponse = (
+  t: Topic,
+  r: SubmittedResponse,
+): Result<TopicDecision, DomainError> => {
+  switch (r.action) {
+    case "decide": {
+      const chosen = checkChosenOption(t, r.chosen_option);
+      return chosen.ok ? ok(decisionFor("decided", chosen.value, r.comment || null)) : chosen;
+    }
+    case "investigate":
+      return ok(undecided("investigating"));
+    case "defer":
+      return ok(undecided("deferred"));
+    case "question":
+      // A question reopens an AI proposal; otherwise the status is kept and
+      // only the response history records the question.
+      return ok(t.status === "proposed" ? undecided("open") : t);
+  }
+};
+
+const onHumanSubmit: Handler<"human_submit"> = (board, e) => {
+  if (e.responses.length === 0) return fail("empty_submit", "a submission needs at least one response");
+  const ids = e.responses.map((r) => r.topic_id);
+  const dup = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (dup) return fail("duplicate_response", `topic ${dup} appears more than once in one submission`);
+
+  let next = board;
+  for (const r of e.responses) {
+    const topic = requireTopic(next, r.topic_id);
+    if (!topic.ok) return topic;
+    const t = topic.value;
+    const decision = decisionAfterResponse(t, r);
+    if (!decision.ok) return decision;
+    const response = {
+      seq: e.seq,
+      timestamp: e.timestamp,
+      actor: e.actor,
+      action: r.action,
+      ...(r.chosen_option !== undefined && r.action === "decide" ? { chosen_option: r.chosen_option } : {}),
+      ...(r.comment ? { comment: r.comment } : {}),
+    };
+    next = replaceTopic(next, {
+      ...t,
+      ...decisionOf(decision.value),
+      actor: r.action === "question" ? t.actor : e.actor,
+      responses: [...t.responses, response],
+      updated_at: e.timestamp,
+    });
+  }
+  return ok(next);
+};
+
+const onSessionClose: Handler<"session_close"> = (board, e) => {
+  let next = board;
+  for (const id of e.deferred_ids) {
+    const topic = requireTopic(next, id);
+    if (!topic.ok) return topic;
+    next = replaceTopic(next, {
+      ...topic.value,
+      ...undecided("deferred"),
+      actor: e.actor,
+      updated_at: e.timestamp,
+    });
+  }
+  return ok({ ...next, state: "closed", closed_at: e.timestamp });
+};
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/** Apply one event to the board, or explain why the event is not allowed. */
+export const applyEvent = (
+  board: BoardState | null,
+  e: BoardEvent,
+): Result<BoardState, DomainError> => {
+  if (e.event === "session_init") {
+    if (board) return fail("already_initialized", "the session is already initialized");
+    return ok({
+      session_id: e.session_id,
+      repo_slug: e.repo_slug,
+      repo_name: e.repo_name,
+      title: e.title,
+      state: "active",
+      created_at: e.timestamp,
+      closed_at: null,
+      topics: [],
+      last_seq: e.seq,
+    });
+  }
+  if (!board) return fail("not_initialized", "the log does not start with session_init");
+  if (board.state === "closed") return fail("session_closed", "the session is already closed");
+
+  const result = ((): Result<BoardState, DomainError> => {
+    switch (e.event) {
+      case "topic_upsert":
+        return onTopicUpsert(board, e);
+      case "option_append":
+        return onOptionAppend(board, e);
+      case "evidence_append":
+        return onEvidenceAppend(board, e);
+      case "evidence_update":
+        return onEvidenceUpdate(board, e);
+      case "status_change":
+        return onStatusChange(board, e);
+      case "human_submit":
+        return onHumanSubmit(board, e);
+      case "wait_release":
+        return ok(board);
+      case "session_close":
+        return onSessionClose(board, e);
+    }
+  })();
+  return result.ok ? ok({ ...result.value, last_seq: e.seq }) : result;
+};
+
+export type RejectedEvent = { readonly seq: number; readonly error: DomainError };
+
+export type Projection = {
+  readonly board: BoardState | null;
+  /** Events present in the log that replay refused (e.g. after manual edits). */
+  readonly rejected: readonly RejectedEvent[];
+};
+
+/** Replay a whole log. Rejected events are skipped and reported, never fatal. */
+export const project = (events: readonly BoardEvent[]): Projection => {
+  let board: BoardState | null = null;
+  const rejected: RejectedEvent[] = [];
+  for (const e of events) {
+    const r = applyEvent(board, e);
+    if (r.ok) board = r.value;
+    else rejected.push({ seq: e.seq, error: r.error });
+  }
+  return { board, rejected };
+};
