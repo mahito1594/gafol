@@ -1,4 +1,14 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -65,6 +75,61 @@ describe("commit", () => {
     utimesSync(paths.lock, old, old);
     expect(commit(paths, () => ok(newEvents(topic("T1")))).ok).toBe(true);
   });
+
+  it("takes over a lock left by a crash moments ago, within one wait", () => {
+    const paths = tempSession();
+    writeFileSync(paths.events, encodeEvents(events(INIT)));
+    mkdirSync(paths.lock);
+    const r = commit(paths, () => ok(newEvents(topic("T1"))), undefined, { staleMs: 200, timeoutMs: 2_000 });
+    expect(r.ok).toBe(true);
+  });
+
+  it("fails with lock_timeout instead of throwing when the lock stays busy", () => {
+    const paths = tempSession();
+    writeFileSync(paths.events, encodeEvents(events(INIT)));
+    mkdirSync(paths.lock);
+    const r = commit(paths, () => ok(newEvents(topic("T1"))), undefined, { staleMs: 60_000, timeoutMs: 100 });
+    expect(r).toMatchObject({ ok: false, error: { kind: "lock_timeout" } });
+  });
+
+  it("writes nothing and keeps the new holder's lock when its lock was taken over", () => {
+    const paths = tempSession();
+    writeFileSync(paths.events, encodeEvents(events(INIT)));
+    const before = readFileSync(paths.events, "utf8");
+    const r = commit(paths, () => {
+      // Simulate a takeover while this writer was suspended past the stale threshold.
+      rmdirSync(paths.lock);
+      mkdirSync(paths.lock);
+      return ok(newEvents(topic("T1")));
+    });
+    expect(r).toMatchObject({ ok: false, error: { kind: "lock_lost" } });
+    expect(readFileSync(paths.events, "utf8")).toBe(before);
+    expect(existsSync(paths.lock)).toBe(true);
+  });
+
+  it("numbers events from concurrent processes without gaps or duplicates", async () => {
+    const paths = tempSession();
+    writeFileSync(paths.events, encodeEvents(events(INIT)));
+    const WORKERS = 8;
+    const EACH = 20;
+    const worker = path.resolve(import.meta.dirname, "commit-worker.test-fixture.ts");
+    const codes = await Promise.all(
+      Array.from({ length: WORKERS }, (_, w) =>
+        new Promise<number | null>((resolve) =>
+          spawn(process.execPath, [worker, paths.dir, String(w + 1), String(EACH)], { stdio: "inherit" }).on(
+            "close",
+            resolve,
+          ),
+        ),
+      ),
+    );
+    expect(codes).toEqual(Array(WORKERS).fill(0));
+    const log = readLog(paths);
+    expect(log.malformed).toEqual([]);
+    expect(log.projection.rejected).toEqual([]);
+    expect(log.events.map((e) => e.seq)).toEqual(Array.from({ length: 1 + WORKERS * EACH }, (_, i) => i + 1));
+    expect(log.projection.board?.topics).toHaveLength(WORKERS * EACH);
+  }, 30_000);
 
   it("continues numbering after a partially written trailing line", () => {
     const paths = tempSession();

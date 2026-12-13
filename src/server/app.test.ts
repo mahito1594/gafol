@@ -8,6 +8,7 @@ import { encodeEvents, readLog } from "../store/event-log.ts";
 import { sessionPaths } from "../store/paths.ts";
 import { createApp } from "./app.ts";
 import { createBoardHub, type BoardHub } from "./hub.ts";
+import { statusOf } from "./http.ts";
 
 const hubs: BoardHub[] = [];
 afterEach(() => hubs.splice(0).forEach((h) => h.stop()));
@@ -91,6 +92,21 @@ describe("POST /api/submit", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as any).error.message).toBeTruthy();
     expect(readLog(paths).events.length).toBe(before);
+  });
+
+  it("succeeds after taking over a lock that a crashed writer left moments ago", async () => {
+    const { app, paths } = setup();
+    mkdirSync(paths.lock);
+    const res = await post(app, "/api/submit", { responses: [{ topic_id: "T2", action: "defer" }] });
+    expect(res.status).toBe(200);
+    expect(readLog(paths).events.at(-1)).toMatchObject({ event: "human_submit" });
+  }, 15_000);
+});
+
+describe("statusOf", () => {
+  it("maps lock failures to 503 so the client may retry", () => {
+    expect(statusOf({ kind: "lock_timeout", message: "" })).toBe(503);
+    expect(statusOf({ kind: "lock_lost", message: "" })).toBe(503);
   });
 });
 

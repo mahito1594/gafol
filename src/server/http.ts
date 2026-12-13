@@ -4,6 +4,7 @@ import type * as v from "valibot";
 import type { DomainError } from "../board/projection.ts";
 import { parseWith, type ParseError } from "../shared/parse.ts";
 import { err, type Result } from "../shared/result.ts";
+import type { LockError } from "../store/event-log.ts";
 import type { SessionPaths } from "../store/paths.ts";
 import type { BoardHub } from "./hub.ts";
 
@@ -29,9 +30,15 @@ export const parseBody = async <S extends v.GenericSchema>(
 /** A request the current state does not allow (as opposed to a malformed one). */
 type ConflictError = { readonly kind: "no_waiting_agent"; readonly message: string };
 
-/** Status for a rejected command: state conflicts are 409, malformed requests 400. */
-export const statusOf = (e: DomainError | ParseError | ConflictError): 400 | 409 =>
-  e.kind === "no_waiting_agent" || (e.kind === "domain_error" && e.code === "session_closed") ? 409 : 400;
+type RouteError = DomainError | ParseError | ConflictError | LockError;
 
-export const errorJson = (c: Context, e: DomainError | ParseError | ConflictError) =>
-  c.json({ error: e }, statusOf(e));
+/**
+ * Status for a rejected command: state conflicts are 409, malformed requests
+ * 400, and a log lock that could not be held is 503 (retrying may succeed).
+ */
+export const statusOf = (e: RouteError): 400 | 409 | 503 => {
+  if (e.kind === "lock_timeout" || e.kind === "lock_lost") return 503;
+  return e.kind === "no_waiting_agent" || (e.kind === "domain_error" && e.code === "session_closed") ? 409 : 400;
+};
+
+export const errorJson = (c: Context, e: RouteError) => c.json({ error: e }, statusOf(e));

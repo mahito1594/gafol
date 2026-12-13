@@ -35,8 +35,8 @@ type Wake = Exclude<WaitOutput, { status: "timeout" }>;
  * or keep waiting. Runs under the log lock so that two concurrent waits never
  * deliver the same event.
  */
-const check = (paths: SessionPaths): Wake | null =>
-  withLock(paths, () => {
+const check = (paths: SessionPaths): Wake | null => {
+  const r = withLock(paths, (): Wake | null => {
     const log = readLog(paths);
     const cursor = readCursor(paths);
     const rejected = new Set(log.projection.rejected.map((r) => r.seq));
@@ -48,6 +48,9 @@ const check = (paths: SessionPaths): Wake | null =>
     if (log.projection.board?.state === "closed") return { status: "closed", events: [] };
     return null;
   });
+  if (!r.ok) throw new Error(r.error.message);
+  return r.value;
+};
 
 /** Resolve with the first wake-up, or null on timeout. */
 const waitForWake = (paths: SessionPaths, timeoutMs: number | undefined): Promise<Wake | null> =>
