@@ -3,17 +3,29 @@ import { watch, type FSWatcher } from "node:fs";
 import * as v from "valibot";
 import {
   EXIT,
+  failWith,
   parseFlags,
   printJson,
+  reportError,
   targetSession,
   usageError,
   type CliCommand,
 } from "../../cli/runtime.ts";
 import { parseWith } from "../../shared/parse.ts";
-import { readLog, withLock } from "../../store/event-log.ts";
+import { err, ok, type Result } from "../../shared/result.ts";
+import { readLog, withLock, type LockError } from "../../store/event-log.ts";
 import type { SessionPaths } from "../../store/paths.ts";
-import { advanceCursor, pendingWakeEvents, type WaitOutput } from "./core.ts";
-import { readCursor, removeWaiter, writeCursor, writeWaiter } from "./files.ts";
+import { advanceCursor, pendingWakeEvents, registrationDecision, type Cursor, type Registration, type WaitOutput } from "./core.ts";
+import {
+  markDelivering,
+  processAlive,
+  readCursor,
+  readWaiter,
+  removeWaiter,
+  writeCursor,
+  writeWaiter,
+  type CursorError,
+} from "./files.ts";
 
 const MAX_TIMEOUT_SEC = Math.floor(2 ** 31 / 1000) - 1;
 
@@ -27,57 +39,108 @@ const TimeoutSchema = v.pipe(
 );
 
 const POLL_MS = 250;
+const WATCH_DEBOUNCE_MS = 50;
 
-type Wake = Exclude<WaitOutput, { status: "timeout" }>;
+/** What to print, and the cursor to store once it has been printed. */
+type Wake = { readonly output: Exclude<WaitOutput, { status: "timeout" }>; readonly next: Cursor };
 
-/**
- * One check of the log: deliver pending wake events, report a closed session,
- * or keep waiting. Runs under the log lock so that two concurrent waits never
- * deliver the same event.
- */
-const check = (paths: SessionPaths): Wake | null => {
-  const r = withLock(paths, (): Wake | null => {
-    const log = readLog(paths);
-    const cursor = readCursor(paths);
-    const rejected = new Set(log.projection.rejected.map((r) => r.seq));
-    const pending = pendingWakeEvents(log.events, cursor, rejected);
-    if (pending.length > 0) {
-      writeCursor(paths, advanceCursor(cursor, pending));
-      return { status: "event", events: pending };
-    }
-    if (log.projection.board?.state === "closed") return { status: "closed", events: [] };
-    return null;
-  });
-  if (!r.ok) throw new Error(r.error.message);
-  return r.value;
+type WaitError = CursorError | LockError | { readonly kind: "internal_error"; readonly message: string };
+
+/** Pending wake events or a closed session, read without taking the lock. */
+const scan = (paths: SessionPaths): Result<Wake | null, CursorError> => {
+  const cursor = readCursor(paths);
+  if (!cursor.ok) return cursor;
+  const log = readLog(paths);
+  const rejected = new Set(log.projection.rejected.map((r) => r.seq));
+  const pending = pendingWakeEvents(log.events, cursor.value, rejected);
+  if (pending.length > 0) {
+    return ok({ output: { status: "event", events: pending }, next: advanceCursor(cursor.value, pending) });
+  }
+  if (log.projection.board?.state === "closed") {
+    return ok({ output: { status: "closed", events: [] }, next: cursor.value });
+  }
+  return ok(null);
 };
 
-/** Resolve with the first wake-up, or null on timeout. */
-const waitForWake = (paths: SessionPaths, timeoutMs: number | undefined): Promise<Wake | null> =>
+/**
+ * One check of the log. Idle checks only read; the lock is taken only once
+ * there is something to deliver, so a waiting process creates no files (and
+ * does not wake itself through the directory watcher). Under the lock the
+ * log is read again and the waiter is marked as delivering: a release
+ * checked under the same lock either lands before (and is delivered now) or
+ * after (and is refused because nobody waits any more).
+ */
+const check = (paths: SessionPaths): Result<Wake | null, WaitError> => {
+  const quick = scan(paths);
+  if (!quick.ok || quick.value === null) return quick;
+  const locked = withLock(paths, () => {
+    const r = scan(paths);
+    if (r.ok && r.value !== null) markDelivering(paths, process.pid);
+    return r;
+  });
+  return locked.ok ? locked.value : locked;
+};
+
+type WaitResult = Result<Wake | null, WaitError>;
+
+/** Resolve with the first wake-up, null on timeout, or an error. */
+const waitForWake = (paths: SessionPaths, timeoutMs: number | undefined): Promise<WaitResult> =>
   new Promise((resolve) => {
     let watcher: FSWatcher | undefined;
-    const finish = (out: Wake | null) => {
+    let debounce: NodeJS.Timeout | undefined;
+    let done = false;
+    const finish = (out: WaitResult) => {
+      if (done) return;
+      done = true;
       watcher?.close();
       clearInterval(poll);
       clearTimeout(timer);
+      clearTimeout(debounce);
       resolve(out);
     };
     const tick = () => {
-      const out = check(paths);
-      if (out) finish(out);
+      if (done) return;
+      try {
+        const out = check(paths);
+        if (!out.ok || out.value !== null) finish(out);
+      } catch (e) {
+        finish(err({ kind: "internal_error", message: e instanceof Error ? e.message : String(e) }));
+      }
     };
     // fs.watch gives prompt wake-ups; the poll covers platforms where it misses events.
     // Inside some sandboxes fs.watch is unavailable (e.g. EMFILE); polling still works.
+    // Only the log matters: waiter.json, the cursor and the lock change for other reasons.
     try {
-      watcher = watch(paths.dir, () => tick());
+      watcher = watch(paths.dir, (_type, file) => {
+        if (file !== null && file !== "events.jsonl") return;
+        clearTimeout(debounce);
+        debounce = setTimeout(tick, WATCH_DEBOUNCE_MS);
+      });
       watcher.on("error", () => watcher?.close());
     } catch {
       watcher = undefined;
     }
     const poll = setInterval(tick, POLL_MS);
-    const timer = timeoutMs === undefined ? undefined : setTimeout(() => finish(null), timeoutMs);
+    const timer = timeoutMs === undefined ? undefined : setTimeout(() => finish(ok(null)), timeoutMs);
     tick();
   });
+
+/** Claim the session for this process, unless another live wait owns it. */
+const register = (paths: SessionPaths, timeoutMs: number | undefined): Result<Registration, LockError> => {
+  const now = new Date();
+  return withLock(paths, () => {
+    const decision = registrationDecision(readWaiter(paths), processAlive, process.pid);
+    if (decision.kind === "register") {
+      writeWaiter(paths, {
+        pid: process.pid,
+        started_at: now.toISOString(),
+        timeout_at: timeoutMs === undefined ? null : new Date(now.getTime() + timeoutMs).toISOString(),
+        delivering: false,
+      });
+    }
+    return decision;
+  });
+};
 
 export const waitCommand: CliCommand = {
   path: ["wait"],
@@ -93,8 +156,19 @@ it finishes. Wake-up events:
   session_close  the session was closed (from the browser or \`gafol close\`)
 
 Events that arrived while no \`gafol wait\` was running are not lost: the next
-\`gafol wait\` returns all of them at once without waiting. Each event is
-delivered only once.
+\`gafol wait\` returns all of them at once without waiting.
+
+Delivery is at least once. An event counts as delivered only after its JSON
+was written to stdout; if \`gafol wait\` is killed in between, the next wait
+returns the same event again with the same seq. Skip events whose seq you
+have already handled.
+
+Only one \`gafol wait\` runs per session. While one is running, another exits
+at once with "already_waiting" (exit 1), naming the running wait's pid and
+when it times out. A background wait from earlier is usually still yours:
+wait for its result instead of starting another. Prefer --timeout so that a
+forgotten wait ends by itself; otherwise the user can stop it with the kill
+command in the error.
 
 Options:
   --session <id>   Target session
@@ -108,7 +182,14 @@ Output (stdout, JSON):
           { "topic_id": "T2", "action": "decide", "chosen_option": "A", "comment": "go" }
         ] } ] }
   { "status": "timeout" }                      (exit 124)
-  { "status": "closed", "events": [] }         (session already closed, nothing pending)
+  { "status": "closed", "session_id": "...", "events": [] }
+                                               (session already closed, nothing pending)
+
+Errors (stderr, JSON, exit 1):
+  { "error": { "kind": "already_waiting", "message": "...", "pid": 4242,
+               "started_at": "...", "timeout_at": "..." | null } }
+  { "error": { "kind": "cursor_corrupt", "message": "... how to recover ...", "path": "..." } }
+  { "error": { "kind": "lock_timeout" | "lock_lost", "message": "..." } }   (retry)
 
 Actions in responses and what they did to the topic:
   decide       → status decided (chosen_option, comment as reason)
@@ -116,7 +197,7 @@ Actions in responses and what they did to the topic:
   defer        → status deferred: leave it for a later session
   question     → a question or objection in comment; a proposed topic reopens as open
 
-Exit codes: 0 event/closed, 124 timeout, 1 session not found.
+Exit codes: 0 event/closed, 124 timeout, 1 error (see above, or session not found).
 
 Example (Claude Code): run in the background, then react to its output
   gafol wait --timeout 3600`,
@@ -126,11 +207,28 @@ Example (Claude Code): run in the background, then react to its output
     const f = flags.value.values;
     const timeout = f.timeout === undefined ? undefined : parseWith(TimeoutSchema, f.timeout, "--timeout");
     if (timeout && !timeout.ok) return usageError(ctx, timeout.error.message, "wait");
+    const timeoutMs = timeout ? timeout.value * 1000 : undefined;
     const target = targetSession(ctx, f.session);
     if (!target.ok) return target.error;
     const { paths, board } = target.value;
 
-    writeWaiter(paths, { pid: process.pid, started_at: new Date().toISOString() });
+    const registered = register(paths, timeoutMs);
+    if (!registered.ok) return reportError(ctx, registered.error);
+    if (registered.value.kind === "refuse") {
+      const w = registered.value.waiter;
+      return failWith(ctx, EXIT.error, {
+        kind: "already_waiting",
+        message:
+          `another gafol wait (pid ${w.pid}, started ${w.started_at}) is already waiting on session ` +
+          `${board.session_id}. If it is your earlier background wait, read its result when it ends. ` +
+          (w.timeout_at ? `It times out at ${w.timeout_at}. ` : "It has no timeout. ") +
+          `To stop it, ask the user to run: kill ${w.pid}`,
+        pid: w.pid,
+        started_at: w.started_at,
+        timeout_at: w.timeout_at,
+      });
+    }
+
     const onSignal = (signal: NodeJS.Signals) => {
       removeWaiter(paths, process.pid);
       process.exit(signal === "SIGINT" ? 130 : 143);
@@ -138,12 +236,17 @@ Example (Claude Code): run in the background, then react to its output
     process.once("SIGINT", onSignal);
     process.once("SIGTERM", onSignal);
     try {
-      const out = await waitForWake(paths, timeout ? timeout.value * 1000 : undefined);
-      if (!out) {
-        printJson(ctx, { status: "timeout" });
+      const out = await waitForWake(paths, timeoutMs);
+      if (!out.ok) return reportError(ctx, out.error);
+      if (out.value === null) {
+        await printJson(ctx, { status: "timeout" });
         return EXIT.timeout;
       }
-      printJson(ctx, { status: out.status, session_id: board.session_id, events: out.events });
+      const { output, next } = out.value;
+      // The cursor moves only after stdout accepted the JSON: if printing
+      // fails or the process dies first, the next wait delivers it again.
+      await printJson(ctx, { status: output.status, session_id: board.session_id, events: output.events });
+      writeCursor(paths, next);
       return EXIT.ok;
     } finally {
       process.off("SIGINT", onSignal);

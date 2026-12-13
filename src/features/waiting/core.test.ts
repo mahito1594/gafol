@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { events, INIT, topic } from "../../board/test-support.ts";
-import { advanceCursor, INITIAL_CURSOR, isAgentWaiting, pendingWakeEvents } from "./core.ts";
+import { advanceCursor, INITIAL_CURSOR, isAgentWaiting, pendingWakeEvents, registrationDecision } from "./core.ts";
 
 describe("pendingWakeEvents", () => {
   const log = events(
@@ -28,11 +28,31 @@ describe("pendingWakeEvents", () => {
   });
 });
 
+const waiter = { pid: 4242, started_at: "2026-12-12T00:00:00Z", timeout_at: null, delivering: false };
+const delivering = { ...waiter, delivering: true };
+
 describe("isAgentWaiting", () => {
-  const waiter = { pid: 4242, started_at: "2026-12-12T00:00:00Z" };
-  it("is true only for a live pid", () => {
+  it("is true only for a live pid that has not started delivering", () => {
     expect(isAgentWaiting(waiter, () => true)).toBe(true);
     expect(isAgentWaiting(waiter, () => false)).toBe(false);
     expect(isAgentWaiting(null, () => true)).toBe(false);
+    expect(isAgentWaiting(delivering, () => true)).toBe(false);
+  });
+});
+
+describe("registrationDecision", () => {
+  const SELF = 1;
+  it("registers when nobody waits or the recorded wait has exited", () => {
+    expect(registrationDecision(null, () => true, SELF)).toEqual({ kind: "register" });
+    expect(registrationDecision(waiter, () => false, SELF)).toEqual({ kind: "register" });
+  });
+
+  it("refuses while another live wait owns the session, even while it delivers", () => {
+    expect(registrationDecision(waiter, () => true, SELF)).toEqual({ kind: "refuse", waiter });
+    expect(registrationDecision(delivering, () => true, SELF)).toEqual({ kind: "refuse", waiter: delivering });
+  });
+
+  it("lets the same process register again", () => {
+    expect(registrationDecision(waiter, () => true, waiter.pid)).toEqual({ kind: "register" });
   });
 });

@@ -4,7 +4,7 @@
  * in-process; `gafol wait` runs as a real child process.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -23,13 +23,20 @@ beforeEach(() => {
   cwd = mkdtempSync(path.join(root, "work-"));
 });
 
-const gafol = async (args: string[], stdin = ""): Promise<Run> => {
+const gafol = async (
+  args: string[],
+  stdin = "",
+  opts: { failStdout?: boolean } = {},
+): Promise<Run> => {
   let out = "";
   let err = "";
   const code = await runCli(args, {
     env,
     cwd,
-    stdout: (t) => (out += t),
+    stdout: async (t) => {
+      if (opts.failStdout) throw new Error("EPIPE: the reader went away");
+      out += t;
+    },
     stderr: (t) => (err += t),
     readStdin: () => stdin,
   });
@@ -46,14 +53,16 @@ const gafol = async (args: string[], stdin = ""): Promise<Run> => {
 const spawnWait = (args: string[] = []) => {
   const child = spawn(process.execPath, [MAIN, "wait", ...args], { cwd, env });
   let out = "";
+  let err = "";
   child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (err += d));
   const done = new Promise<{ code: number | null; json: any }>((resolve) =>
     child.on("close", (code) => {
       let json: unknown = null;
       try {
-        json = JSON.parse(out);
+        json = JSON.parse(out || err);
       } catch {
-        json = { unparsable: out };
+        json = { unparsable: out || err };
       }
       resolve({ code, json });
     }),
@@ -68,6 +77,13 @@ const waitUntil = async (cond: () => Promise<boolean>, ms = 5000) => {
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error("condition not met in time");
+};
+
+/** Paths of the single session in the test's state directory. */
+const sessionPathsOf = async () => {
+  const s = await gafol(["status"]);
+  const { sessionPaths } = await import("../store/paths.ts");
+  return sessionPaths(path.join(env.GAFOL_STATE_DIR!, s.json.board.repo_slug, s.json.board.session_id));
 };
 
 const setupBoard = async () => {
@@ -261,20 +277,74 @@ describe("wait", () => {
     expect((await gafol(["status"])).json.agent_waiting).toBe(false);
   }, 20_000);
 
-  it("delivers an event to only one of two concurrent waits", async () => {
+  it("refuses a second wait on the same session, naming the running one; the first keeps waiting", async () => {
     await setupBoard();
-    const s = await gafol(["status"]);
-    const { sessionPaths } = await import("../store/paths.ts");
+    const paths = await sessionPathsOf();
+    const w1 = spawnWait(["--timeout", "10"]);
+    await waitUntil(async () => (await gafol(["status"])).json.agent_waiting === true);
+    const w2 = await spawnWait(["--timeout", "10"]).done;
+    expect(w2.code).toBe(1);
+    expect(w2.json.error).toMatchObject({ kind: "already_waiting", pid: w1.child.pid, timeout_at: expect.any(String) });
+    expect(w2.json.error.message).toContain(`kill ${w1.child.pid}`);
+    expect((await gafol(["status"])).json.agent_waiting).toBe(true);
     const { commit } = await import("../store/event-log.ts");
     const { decideSubmit } = await import("../features/review/commands.ts");
-    const paths = sessionPaths(path.join(env.GAFOL_STATE_DIR!, s.json.board.repo_slug, s.json.board.session_id));
-    const w1 = spawnWait(["--timeout", "3"]);
-    const w2 = spawnWait(["--timeout", "3"]);
-    await waitUntil(async () => (await gafol(["status"])).json.agent_waiting === true);
-    await new Promise((r) => setTimeout(r, 300));
     commit(paths, () => decideSubmit([{ topic_id: "T1" as never, action: "defer" }]));
-    const results = await Promise.all([w1.done, w2.done]);
-    expect(results.map((r) => r.code).sort()).toEqual([0, 124]);
+    const first = await w1.done;
+    expect(first.code).toBe(0);
+    expect(first.json.events.map((e: any) => e.event)).toEqual(["human_submit"]);
+  }, 20_000);
+
+  it("is not blocked by a waiter file whose process has exited", async () => {
+    await setupBoard();
+    const paths = await sessionPathsOf();
+    const dead = spawn(process.execPath, ["-e", ""]);
+    await new Promise((r) => dead.on("close", r));
+    writeFileSync(paths.waiter, JSON.stringify({ pid: dead.pid, started_at: "2026-12-12T00:00:00Z" }));
+    const w = await spawnWait(["--timeout", "0.5"]).done;
+    expect(w.code).toBe(124);
+  }, 20_000);
+
+  it("delivers again when writing the output failed, and only once after it succeeded", async () => {
+    await setupBoard();
+    const paths = await sessionPathsOf();
+    const { commit } = await import("../store/event-log.ts");
+    const { decideRelease } = await import("../features/review/commands.ts");
+    const released = commit(paths, () => decideRelease(true));
+    const seq = released.ok ? released.value.appended[0]!.seq : -1;
+    const failed = await gafol(["wait", "--timeout", "5"], "", { failStdout: true });
+    expect(failed.code).toBe(1);
+    const again = await gafol(["wait", "--timeout", "5"]);
+    expect(again.code).toBe(0);
+    expect(again.json.events.map((e: any) => e.seq)).toEqual([seq]);
+    const third = await gafol(["wait", "--timeout", "0.3"]);
+    expect(third.code).toBe(124);
+  }, 20_000);
+
+  it("reports a corrupt cursor instead of delivering everything again", async () => {
+    await setupBoard();
+    const paths = await sessionPathsOf();
+    writeFileSync(paths.cursor, "{not json");
+    const r = await gafol(["wait", "--timeout", "1"]);
+    expect(r.code).toBe(1);
+    expect(r.json.error).toMatchObject({ kind: "cursor_corrupt", path: paths.cursor });
+    expect(r.json.error.message).toContain("Delete the file");
+  });
+
+  it("creates no lock while idle, so it does not wake itself up", async () => {
+    await setupBoard();
+    const paths = await sessionPathsOf();
+    const w = spawnWait(["--timeout", "5"]);
+    await waitUntil(async () => (await gafol(["status"])).json.agent_waiting === true);
+    // Creating or removing .lock changes the directory's mtime; nothing else
+    // in the directory changes while nobody acts. (fs.watch would be more
+    // direct but fails with EMFILE inside some sandboxes.)
+    const mtime = () => statSync(paths.dir, { bigint: true }).mtimeNs;
+    const before = mtime();
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(mtime()).toBe(before);
+    w.child.kill("SIGTERM");
+    await w.done;
   }, 20_000);
 
   it("delivers events that arrived while nobody waited, exactly once; times out with 124", async () => {

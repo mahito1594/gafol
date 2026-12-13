@@ -18,8 +18,9 @@ export const reviewRoutes: RouteModule = (app, { paths, hub }) => {
   app.post("/api/release", async (c) => {
     const body = await parseBody(c, v.object({}));
     if (!body.ok) return errorJson(c, body.error);
-    const waiting = agentWaiting(paths);
-    const r = commit(paths, () => decideRelease(waiting));
+    // Checked under the log lock, the same lock `gafol wait` holds when it
+    // starts delivering, so a release can never land after a wait finished.
+    const r = commit(paths, () => decideRelease(agentWaiting(paths)));
     if (!r.ok) return errorJson(c, r.error);
     return c.json(hub.refresh());
   });

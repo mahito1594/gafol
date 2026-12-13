@@ -118,6 +118,14 @@ describe("POST /api/release", () => {
     expect(readLog(paths).events.at(-1)).toMatchObject({ event: "wait_release", reason: "return_to_chat" });
   });
 
+  it("refuses with 409 once the wait has started delivering, so the release cannot outlive it", async () => {
+    const { app, paths } = setup();
+    writeFileSync(paths.waiter, JSON.stringify({ pid: process.pid, started_at: "now", delivering: true }));
+    const before = readLog(paths).events.length;
+    expect((await post(app, "/api/release", {})).status).toBe(409);
+    expect(readLog(paths).events.length).toBe(before);
+  });
+
   it("refuses with 409 when no agent waits, so no stale release is queued", async () => {
     const { app, paths } = setup();
     const before = readLog(paths).events.length;

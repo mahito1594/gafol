@@ -15,7 +15,8 @@ import { listAllSessions, listSessions, type StoredSession } from "../store/sess
 export type CliContext = {
   readonly env: Env;
   readonly cwd: string;
-  readonly stdout: (text: string) => void;
+  /** Resolves once the text was handed to the OS (pipes are asynchronous on POSIX); rejects if writing failed. */
+  readonly stdout: (text: string) => Promise<void>;
   readonly stderr: (text: string) => void;
   readonly readStdin: () => string;
 };
@@ -36,7 +37,8 @@ export type CliCommand = {
   readonly run: (argv: string[], ctx: CliContext) => number | Promise<number>;
 };
 
-export const printJson = (ctx: CliContext, value: unknown): void =>
+/** Await it when something must happen only after the output was written. */
+export const printJson = (ctx: CliContext, value: unknown): Promise<void> =>
   ctx.stdout(`${JSON.stringify(value, null, 2)}\n`);
 
 /** Errors go to stderr as JSON so agents can parse them too. */
