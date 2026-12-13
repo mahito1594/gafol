@@ -84,9 +84,10 @@ describe("project", () => {
   });
 
   describe("status_change", () => {
-    it("sets and clears the decision", () => {
+    it("sets and clears the decision (human actor)", () => {
       const decided = board(INIT, topic("T1"), option("T1", "A"), {
         event: "status_change",
+        actor: "human",
         topic_id: "T1",
         status: "decided",
         chosen_option: "A",
@@ -101,8 +102,8 @@ describe("project", () => {
         INIT,
         topic("T1"),
         option("T1", "A"),
-        { event: "status_change", topic_id: "T1", status: "decided", chosen_option: "A" },
-        { event: "status_change", topic_id: "T1", status: "open" },
+        { event: "status_change", actor: "human", topic_id: "T1", status: "decided", chosen_option: "A" },
+        { event: "status_change", actor: "human", topic_id: "T1", status: "open" },
       );
       expect(reopened.board.topics[0]).toMatchObject({ status: "open", decided_option: null, decided_reason: null });
     });
@@ -112,8 +113,8 @@ describe("project", () => {
         INIT,
         topic("T1"),
         option("T1", "A"),
-        { event: "status_change", topic_id: "T1", status: "decided" },
-        { event: "status_change", topic_id: "T1", status: "decided", chosen_option: "Z" },
+        { event: "status_change", actor: "human", topic_id: "T1", status: "decided" },
+        { event: "status_change", actor: "human", topic_id: "T1", status: "decided", chosen_option: "Z" },
       );
       expect(codes(r)).toEqual(["option_required", "option_not_found"]);
     });
@@ -143,9 +144,9 @@ describe("project", () => {
       });
       const [t1, t2, t3, t4] = b.topics;
       expect(t1).toMatchObject({ status: "decided", decided_option: "B", decided_reason: "B is safer", actor: "human" });
-      expect(t2).toMatchObject({ status: "open", actor: "agent" });
+      expect(t2).toMatchObject({ status: "open", actor: "human" });
       expect(t3).toMatchObject({ status: "deferred", actor: "human" });
-      expect(t4).toMatchObject({ status: "investigating" });
+      expect(t4).toMatchObject({ status: "investigating", actor: "agent" });
       expect(t1!.responses).toEqual([
         {
           seq: 8,
@@ -195,6 +196,160 @@ describe("project", () => {
         },
       );
       expect(codes(r)).toEqual(["empty_submit", "duplicate_response"]);
+    });
+  });
+
+  describe("actor: who brought the topic into its current status", () => {
+    const decidedByHuman = [
+      INIT,
+      topic("T1"),
+      option("T1", "A"),
+      { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "decide", chosen_option: "A" }] },
+    ] as const;
+
+    it("keeps the human as actor when an agent edits content or re-sends the same status", () => {
+      const { board: b } = board(
+        INIT,
+        topic("T1"),
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "investigate" }] },
+        { event: "topic_upsert", topic_id: "T1", summary: "researched" },
+        { event: "topic_upsert", topic_id: "T1", status: "investigating" },
+        { event: "status_change", topic_id: "T1", status: "investigating" },
+      );
+      expect(b.topics[0]).toMatchObject({ status: "investigating", actor: "human", summary: "researched" });
+    });
+
+    it("keeps a human decision and its actor when an agent edits the summary", () => {
+      const r = board(...decidedByHuman, { event: "topic_upsert", topic_id: "T1", summary: "clarified" });
+      expect(codes(r)).toEqual([]);
+      expect(r.board.topics[0]).toMatchObject({ status: "decided", decided_option: "A", actor: "human", summary: "clarified" });
+    });
+
+    it("switches to the agent when the agent changes the status", () => {
+      const { board: b } = board(
+        INIT,
+        topic("T1"),
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "investigate" }] },
+        { event: "status_change", topic_id: "T1", status: "proposed" },
+      );
+      expect(b.topics[0]).toMatchObject({ status: "proposed", actor: "agent" });
+    });
+  });
+
+  describe("agent status rules", () => {
+    const humanDecided = [
+      INIT,
+      topic("T1"),
+      option("T1", "A"),
+      { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "decide", chosen_option: "A" }] },
+    ] as const;
+
+    it("rejects decided from an agent, on status_change and on topic_upsert", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        option("T1", "A"),
+        { event: "status_change", topic_id: "T1", status: "decided", chosen_option: "A" },
+        { event: "topic_upsert", topic_id: "T1", status: "decided" },
+        { event: "topic_upsert", actor: "human", topic_id: "T1", status: "decided" },
+        topic("T2", { status: "decided" }),
+      );
+      expect(codes(r)).toEqual(["human_only_status", "human_only_status", "human_only_status", "human_only_status"]);
+      expect(r.board.topics.map((t) => [t.id, t.status])).toEqual([["T1", "open"]]);
+    });
+
+    it("locks the status of a topic a human decided", () => {
+      const r = board(
+        ...humanDecided,
+        { event: "status_change", topic_id: "T1", status: "proposed" },
+        { event: "status_change", topic_id: "T1", status: "deferred" },
+        { event: "topic_upsert", topic_id: "T1", status: "rejected" },
+      );
+      expect(codes(r)).toEqual(["human_decision_locked", "human_decision_locked", "human_decision_locked"]);
+      expect(r.board.topics[0]).toMatchObject({ status: "decided", decided_option: "A", actor: "human" });
+    });
+
+    it("locks a topic the human deferred, but not one the agent deferred", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        topic("T2"),
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "defer" }] },
+        { event: "status_change", topic_id: "T2", status: "deferred" },
+        { event: "status_change", topic_id: "T1", status: "proposed" },
+        { event: "status_change", topic_id: "T2", status: "proposed" },
+      );
+      expect(codes(r)).toEqual(["human_decision_locked"]);
+      expect(r.board.topics.map((t) => [t.id, t.status, t.actor])).toEqual([
+        ["T1", "deferred", "human"],
+        ["T2", "proposed", "agent"],
+      ]);
+    });
+
+    it("accepts an agent re-sending the current status, and applies the content edit with it", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        topic("T2"),
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T2", action: "defer" }] },
+        { event: "topic_upsert", topic_id: "T1", status: "open", summary: "open, edited" },
+        { event: "topic_upsert", topic_id: "T2", status: "deferred", summary: "deferred, edited" },
+        { event: "status_change", topic_id: "T2", status: "deferred" },
+      );
+      expect(codes(r)).toEqual([]);
+      expect(r.board.topics.map((t) => [t.id, t.status, t.actor, t.summary])).toEqual([
+        ["T1", "open", "agent", "open, edited"],
+        ["T2", "deferred", "human", "deferred, edited"],
+      ]);
+    });
+
+    it("does not lock a topic the human sent back for investigation", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "investigate" }] },
+        { event: "status_change", topic_id: "T1", status: "proposed" },
+      );
+      expect(codes(r)).toEqual([]);
+      expect(r.board.topics[0]!.status).toBe("proposed");
+    });
+
+    it("lets an agent create a topic as open but not move an existing topic back to open", () => {
+      const r = board(
+        INIT,
+        topic("T1", { status: "open" }),
+        topic("T2", { status: "proposed" }),
+        { event: "status_change", topic_id: "T2", status: "open" },
+        { event: "topic_upsert", topic_id: "T2", status: "open" },
+      );
+      expect(codes(r)).toEqual(["agent_status_not_allowed", "agent_status_not_allowed"]);
+      expect(r.board.topics.map((t) => t.status)).toEqual(["open", "proposed"]);
+    });
+
+    it("lets an agent use every allowed status, including deferred", () => {
+      for (const status of ["proposed", "investigating", "resolved", "rejected", "deferred"]) {
+        const r = board(INIT, topic("T1"), { event: "status_change", topic_id: "T1", status });
+        expect(codes(r)).toEqual([]);
+        expect(r.board.topics[0]).toMatchObject({ status, actor: "agent" });
+      }
+    });
+
+    it("rejects an agent's session_close that would defer a human-settled topic", () => {
+      const r = board(...humanDecided, { event: "session_close", deferred_ids: ["T1"] });
+      expect(codes(r)).toEqual(["human_decision_locked"]);
+      expect(r.board.state).toBe("active");
+    });
+
+    it("skips an agent's decided found in an existing log on replay", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        option("T1", "A"),
+        { event: "status_change", topic_id: "T1", status: "decided", chosen_option: "A" },
+        { event: "topic_upsert", topic_id: "T1", summary: "later edit" },
+      );
+      expect(r.rejected).toEqual([{ seq: 4, error: expect.objectContaining({ code: "human_only_status" }) }]);
+      expect(r.board.topics[0]).toMatchObject({ status: "open", summary: "later edit" });
     });
   });
 

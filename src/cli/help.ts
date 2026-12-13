@@ -39,6 +39,9 @@ Concepts:
             status: open | investigating | proposed | decided | deferred | resolved | rejected
   option    a row of the topic's comparison table (A, B, ...); append-only,
             shown in registration order, ids never change
+  roles     the human decides; the agent proposes. Only the human sets
+            "decided", and a topic the human decided or deferred keeps its
+            status (the agent can still edit its content).
   evidence  an assumption or ground with a level: primary (verified) |
             docs (official docs) | unverified (blocks closing)
   session   one board; disposable. Sessions are grouped per repository.

@@ -28,7 +28,8 @@ Output (stdout, JSON):
   closed (exit 0):
     { "closed": true, "deferred_ids": ["T1", "T2"] }
 
-To pass the gate without deferring: settle topics with \`gafol topic status\`
+To pass the gate without deferring: have the human decide topics in the Web
+UI, settle the rest with \`gafol topic status --status resolved|rejected\`,
 and verify assumptions with \`gafol evidence update --level primary|docs\`.`,
   run: (argv, ctx) => {
     const flags = parseFlags(argv, { session: { type: "string" }, "defer-open": { type: "boolean" } });

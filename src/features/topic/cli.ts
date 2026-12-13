@@ -40,8 +40,14 @@ Options:
   --parent <id>         Parent topic (must exist; cycles are rejected)
   --title <text>        Title (required when creating)
   --summary <text>      One-paragraph summary of what is being decided
-  --status <status>     open | investigating | proposed | resolved | rejected | deferred
-                        ("decided" needs \`gafol topic status\`; new topics default to open)
+  --status <status>     New topic: open (default) | proposed | investigating |
+                        resolved | rejected | deferred.
+                        Existing topic: proposed | investigating | resolved |
+                        rejected | deferred, or the status it already has
+                        (no change; never "decided", which is always refused).
+                        "decided" is set only by the human (Web UI); a topic
+                        the human decided or deferred keeps its status, but its
+                        other fields can still be edited.
   --mermaid <src>       Mermaid source of a 2D diagram shown under the topic
   --mermaid-file <path> Read the Mermaid source from a file ("-" = stdin)
   --file <path|->       JSON with any of: id, parent, title, summary, status, mermaid
@@ -106,28 +112,39 @@ Examples:
 
 export const topicStatusCommand: CliCommand = {
   path: ["topic", "status"],
-  summary: "Change a topic's status (including decided)",
+  summary: "Change a topic's status (the human alone decides)",
   help: `Usage: gafol topic status --topic <id> --status <status> [--option <A>] [--reason <text>]
                          [--session <id>]
 
-Set the status of a topic as the agent. Use it to propose (proposed), mark a
-question answered (resolved), drop a topic (rejected), or record a decision
-(decided). Human decisions arrive from the Web UI via \`gafol wait\` instead.
+Set the status of a topic as the agent. Use it to propose (proposed), mark
+that research is under way (investigating), mark a question answered
+(resolved), drop a topic (rejected), or set it aside (deferred).
+
+Only the human decides: "decided" is set from the Web UI and reaches the
+agent via \`gafol wait\`. When the human agreed in chat, set the topic to
+proposed and ask them to decide it on the board. A topic the human decided
+or deferred keeps its status; the agent can still edit its summary, diagram,
+options and evidence.
 
 Options:
   --topic <id>      Topic id (required)
-  --status <status> open | investigating | proposed | decided | deferred | resolved | rejected
-  --option <id>     Chosen option; required with "decided" when the topic has
-                    options, not allowed otherwise
-  --reason <text>   Why (stored as decided_reason for "decided")
+  --status <status> proposed | investigating | resolved | rejected | deferred
+  --reason <text>   Why (kept in the event log; not shown on the board)
+  --option <id>     Not used by the agent (only valid with "decided")
   --session <id>    Target session
-
-Leaving "decided" clears decided_option and decided_reason.
 
 Output (stdout, JSON): { "topic": { ...topic after the change... } }
 
+Errors (stderr, JSON, exit 1):
+  { "error": { "kind": "domain_error", "code": "human_only_status", ... } }
+      the status was "decided"
+  { "error": { "kind": "domain_error", "code": "human_decision_locked", ... } }
+      the human decided or deferred this topic
+  { "error": { "kind": "domain_error", "code": "agent_status_not_allowed", ... } }
+      the status is not one of the five above (e.g. open)
+
 Example:
-  gafol topic status --topic T2 --status decided --option A --reason "agreed in chat"`,
+  gafol topic status --topic T2 --status proposed`,
   run: (argv, ctx) => {
     const flags = parseFlags(argv, {
       topic: { type: "string" },

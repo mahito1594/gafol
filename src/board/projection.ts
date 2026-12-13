@@ -9,7 +9,10 @@
 import { err, ok, type Result } from "../shared/result.ts";
 import type { BoardEvent, SubmittedResponse } from "./events.ts";
 import {
+  AGENT_STATUSES,
+  isHumanSettled,
   undecided,
+  type Actor,
   type BoardState,
   type OptionId,
   type Topic,
@@ -26,7 +29,9 @@ export type DomainErrorCode =
   | "title_required"
   | "parent_not_found"
   | "parent_cycle"
-  | "decided_needs_status_command"
+  | "human_only_status"
+  | "human_decision_locked"
+  | "agent_status_not_allowed"
   | "option_duplicate"
   | "option_required"
   | "option_not_found"
@@ -111,6 +116,50 @@ const decisionFor = (
     ? { status, decided_option: option, decided_reason: reason }
     : undecided(status);
 
+const HUMAN_ONLY_DECIDED =
+  "status 'decided' is set only by a human from the Web UI; set the topic to proposed and wait for the human's decision (`gafol wait`)";
+
+/**
+ * Status rules for agents: the human decides, the agent proposes.
+ * - "decided" is never set by an agent.
+ * - Re-sending a topic's current status is not a change, so it passes; the
+ *   rest of the event (e.g. a summary edit in the same upsert) still applies.
+ * - A topic the human settled (see `isHumanSettled`) keeps its status.
+ * - An existing topic may only move to one of `AGENT_STATUSES`; a new topic
+ *   may also start as "open".
+ * Human events are not restricted here.
+ */
+const checkAgentStatus = (
+  actor: Actor,
+  topic: Topic | undefined,
+  next: TopicStatus,
+): Result<null, DomainError> => {
+  if (actor !== "agent") return ok(null);
+  if (next === "decided") return fail("human_only_status", HUMAN_ONLY_DECIDED);
+  if (!topic || topic.status === next) return ok(null);
+  if (isHumanSettled(topic)) {
+    return fail(
+      "human_decision_locked",
+      `topic ${topic.id} was set to ${topic.status} by a human; an agent cannot change its status ` +
+        "(summary, diagram, options and evidence can still be edited)",
+    );
+  }
+  if (!AGENT_STATUSES.includes(next)) {
+    return fail(
+      "agent_status_not_allowed",
+      `an agent can set an existing topic only to ${AGENT_STATUSES.join(", ")} (got ${next})`,
+    );
+  }
+  return ok(null);
+};
+
+/**
+ * `actor` records who brought the topic into its current status, so it only
+ * follows the event's actor when the status actually changes.
+ */
+const actorAfter = (t: Topic, nextStatus: TopicStatus, eventActor: Actor): Actor =>
+  t.status === nextStatus ? t.actor : eventActor;
+
 // ---------------------------------------------------------------------------
 // Event handlers
 // ---------------------------------------------------------------------------
@@ -121,11 +170,12 @@ type Handler<E extends BoardEvent["event"]> = (
 ) => Result<BoardState, DomainError>;
 
 const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
-  if (e.status === "decided") {
-    return fail(
-      "decided_needs_status_command",
-      "status 'decided' cannot be set by topic upsert; use `gafol topic status --status decided`",
-    );
+  // Human decisions are created only by human_submit, whoever the actor is.
+  if (e.status === "decided") return fail("human_only_status", HUMAN_ONLY_DECIDED);
+  const existing = board.topics.find((t) => t.id === e.topic_id);
+  if (e.status !== undefined) {
+    const allowed = checkAgentStatus(e.actor, existing, e.status);
+    if (!allowed.ok) return allowed;
   }
   if (e.parent_id != null) {
     if (!board.topics.some((t) => t.id === e.parent_id)) {
@@ -135,7 +185,6 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       return fail("parent_cycle", `making ${e.parent_id} the parent of ${e.topic_id} creates a cycle`);
     }
   }
-  const existing = board.topics.find((t) => t.id === e.topic_id);
   if (!existing) {
     if (e.title === undefined) {
       return fail("title_required", `new topic ${e.topic_id} needs a title`);
@@ -165,7 +214,7 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       title: e.title ?? existing.title,
       summary: e.summary ?? existing.summary,
       mermaid: e.mermaid === undefined ? existing.mermaid : e.mermaid,
-      actor: e.actor,
+      actor: actorAfter(existing, decision.status, e.actor),
       updated_at: e.timestamp,
     }),
   );
@@ -226,6 +275,8 @@ const onEvidenceUpdate: Handler<"evidence_update"> = (board, e) => {
 const onStatusChange: Handler<"status_change"> = (board, e) => {
   const topic = requireTopic(board, e.topic_id);
   if (!topic.ok) return topic;
+  const allowed = checkAgentStatus(e.actor, topic.value, e.status);
+  if (!allowed.ok) return allowed;
   let decision: TopicDecision;
   if (e.status === "decided") {
     const chosen = checkChosenOption(topic.value, e.chosen_option);
@@ -241,7 +292,7 @@ const onStatusChange: Handler<"status_change"> = (board, e) => {
     replaceTopic(board, {
       ...topic.value,
       ...decision,
-      actor: e.actor,
+      actor: actorAfter(topic.value, decision.status, e.actor),
       updated_at: e.timestamp,
     }),
   );
@@ -292,7 +343,9 @@ const onHumanSubmit: Handler<"human_submit"> = (board, e) => {
     next = replaceTopic(next, {
       ...t,
       ...decisionOf(decision.value),
-      actor: r.action === "question" ? t.actor : e.actor,
+      // decide/investigate/defer are the human's call even if the status is
+      // unchanged; a question only counts when it reopened a proposal.
+      actor: r.action === "question" ? actorAfter(t, decision.value.status, e.actor) : e.actor,
       responses: [...t.responses, response],
       updated_at: e.timestamp,
     });
@@ -305,10 +358,16 @@ const onSessionClose: Handler<"session_close"> = (board, e) => {
   for (const id of e.deferred_ids) {
     const topic = requireTopic(next, id);
     if (!topic.ok) return topic;
+    if (e.actor === "agent" && isHumanSettled(topic.value)) {
+      return fail(
+        "human_decision_locked",
+        `topic ${id} was set to ${topic.value.status} by a human; closing cannot defer it`,
+      );
+    }
     next = replaceTopic(next, {
       ...topic.value,
       ...undecided("deferred"),
-      actor: e.actor,
+      actor: actorAfter(topic.value, "deferred", e.actor),
       updated_at: e.timestamp,
     });
   }

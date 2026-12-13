@@ -86,6 +86,18 @@ export const HUMAN_ACTIONS = ["decide", "investigate", "defer", "question"] as c
 export const HumanActionSchema = v.picklist(HUMAN_ACTIONS);
 export type HumanAction = v.InferOutput<typeof HumanActionSchema>;
 
+/**
+ * Statuses an agent may move an existing topic to. "decided" is reserved for
+ * the human (Web UI submissions); an agent proposes instead and waits.
+ */
+export const AGENT_STATUSES: readonly TopicStatus[] = [
+  "proposed",
+  "investigating",
+  "resolved",
+  "rejected",
+  "deferred",
+];
+
 /** Statuses that still need a human or agent decision before closing. */
 export const UNDECIDED_STATUSES: readonly TopicStatus[] = ["open", "proposed", "investigating"];
 /** Statuses reported by `gafol list --unresolved`. */
@@ -174,5 +186,13 @@ export const undecided = (status: Exclude<TopicStatus, "decided">): TopicDecisio
   decided_reason: null,
 });
 
-export const findTopic = (board: BoardState, id: TopicId): Topic | undefined =>
+/**
+ * True if the topic's current status is a human's call that an agent must not
+ * override: a decision, or a deferral made by the human. A human's
+ * "investigate" is not included, so the agent can propose after researching.
+ */
+export const isHumanSettled = (t: Pick<Topic, "status" | "actor">): boolean =>
+  t.status === "decided" || (t.status === "deferred" && t.actor === "human");
+
+export const findTopic =(board: BoardState, id: TopicId): Topic | undefined =>
   board.topics.find((t) => t.id === id);

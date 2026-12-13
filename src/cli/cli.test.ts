@@ -164,11 +164,38 @@ describe("session flow", () => {
     expect(r.json.topic).toMatchObject({ id: "T1", summary: "line1\nline2", mermaid: "flowchart LR\n  A --> B\n" });
   });
 
-  it("topic status decided requires a valid option", async () => {
+  it("refuses decided from the agent and leaves the board unchanged", async () => {
     await setupBoard();
-    expect((await gafol(["topic", "status", "--topic", "T1", "--status", "decided"])).json.error.code).toBe("option_required");
-    const ok = await gafol(["topic", "status", "--topic", "T1", "--status", "decided", "--option", "B", "--reason", "agreed"]);
-    expect(ok.json.topic).toMatchObject({ status: "decided", decided_option: "B", decided_reason: "agreed", actor: "agent" });
+    const before = (await gafol(["status"])).json.board;
+    const r = await gafol(["topic", "status", "--topic", "T1", "--status", "decided", "--option", "B", "--reason", "agreed"]);
+    expect(r.code).toBe(1);
+    expect(r.json.error.code).toBe("human_only_status");
+    expect(r.json.error.message).toContain("proposed");
+    expect((await gafol(["status"])).json.board).toEqual(before);
+  });
+
+  it("keeps a human decision's status, and lets the agent defer undecided topics and close", async () => {
+    await setupBoard();
+    const paths = await sessionPathsOf();
+    const { commit } = await import("../store/event-log.ts");
+    const { decideSubmit } = await import("../features/review/commands.ts");
+    commit(paths, () => decideSubmit([{ topic_id: "T1" as never, action: "decide", chosen_option: "A" as never }]));
+
+    const locked = await gafol(["topic", "status", "--topic", "T1", "--status", "proposed"]);
+    expect([locked.code, locked.json.error.code]).toEqual([1, "human_decision_locked"]);
+    const lockedUpsert = await gafol(["topic", "upsert", "--id", "T1", "--status", "rejected"]);
+    expect([lockedUpsert.code, lockedUpsert.json.error.code]).toEqual([1, "human_decision_locked"]);
+    const edited = await gafol(["topic", "upsert", "--id", "T1", "--summary", "clarified"]);
+    expect(edited.json.topic).toMatchObject({ status: "decided", decided_option: "A", actor: "human", summary: "clarified" });
+
+    const deferred = await gafol(["topic", "status", "--topic", "T1.1", "--status", "deferred"]);
+    expect(deferred.json.topic).toMatchObject({ status: "deferred", actor: "agent" });
+    const reopen = await gafol(["topic", "status", "--topic", "T1.1", "--status", "open"]);
+    expect([reopen.code, reopen.json.error.code]).toEqual([1, "agent_status_not_allowed"]);
+
+    await gafol(["topic", "upsert", "--title", "Another"]);
+    const closed = await gafol(["close", "--defer-open"]);
+    expect(closed.json).toEqual({ closed: true, deferred_ids: ["T2"] });
   });
 });
 
