@@ -262,12 +262,34 @@ describe("list --unresolved", () => {
     await gafol(["close", "--defer-open"]);
     await gafol(["init", "--title", "another"]);
     const list = await gafol(["list", "--unresolved"]);
-    expect(list.json.topics.map((r: any) => [r.session.session_id, r.topic.id, r.topic.status])).toEqual([
-      [first, "T1", "deferred"],
-      [first, "T1.1", "deferred"],
+    expect(list.json.topics.map((r: any) => [r.session.session_id, r.topic.id, r.topic.status, r.topic.reason])).toEqual([
+      [first, "T1", "deferred", "undecided"],
+      [first, "T1.1", "deferred", "undecided"],
     ]);
+    expect(list.json.topics[0].topic.unverified_evidence).toEqual([{ id: "E1", text: "not measured", ref: "" }]);
+    expect(list.json.topics[1].topic.unverified_evidence).toEqual([]);
     expect((await gafol(["status"])).json.board.topics).toEqual([]);
     expect((await gafol(["list"])).json.sessions).toHaveLength(2);
+  });
+
+  it("lists settled topics that kept unverified evidence after close, but not rejected ones", async () => {
+    await setupBoard();
+    const paths = await sessionPathsOf();
+    await gafol(["topic", "upsert", "--title", "Dropped"]);
+    await gafol(["evidence", "add", "--topic", "T2", "--level", "unverified", "--text", "irrelevant now"]);
+    await gafol(["topic", "status", "--topic", "T2", "--status", "rejected"]);
+    const { commit } = await import("../store/event-log.ts");
+    const { decideSubmit } = await import("../features/review/commands.ts");
+    commit(paths, () => decideSubmit([{ topic_id: "T1" as never, action: "decide", chosen_option: "B" as never }]));
+
+    const closed = await gafol(["close", "--defer-open"]);
+    expect(closed.json).toEqual({ closed: true, deferred_ids: ["T1.1"] });
+    const list = await gafol(["list", "--unresolved"]);
+    expect(list.json.topics.map((r: any) => [r.topic.id, r.topic.status, r.topic.reason, r.topic.unverified_evidence])).toEqual([
+      ["T1", "decided", "unverified_evidence", [{ id: "E1", text: "not measured", ref: "" }]],
+      ["T1.1", "deferred", "undecided", []],
+    ]);
+    expect((await gafol(["list"])).json.sessions[0]).toMatchObject({ topic_count: 3, unresolved_count: 2 });
   });
 });
 

@@ -8,6 +8,8 @@ import {
   type Actor,
   type BoardState,
   type EvidenceId,
+  type EvidenceItem,
+  type Topic,
   type TopicId,
   type TopicStatus,
 } from "../../board/model.ts";
@@ -33,6 +35,10 @@ export type GateResult = {
 /** Topics whose unverified evidence no longer blocks closing. */
 const EVIDENCE_EXEMPT: readonly TopicStatus[] = ["deferred", "rejected"];
 
+/** Evidence of the topic that is still at level unverified, in registration order. */
+export const unverifiedEvidenceOf = (t: Topic): readonly EvidenceItem[] =>
+  t.evidence.filter((e) => e.level === "unverified");
+
 export const evaluateGate = (board: BoardState): GateResult => {
   const open_topics = board.topics
     .filter((t) => UNDECIDED_STATUSES.includes(t.status))
@@ -40,9 +46,7 @@ export const evaluateGate = (board: BoardState): GateResult => {
   const unverified_evidence = board.topics
     .filter((t) => !EVIDENCE_EXEMPT.includes(t.status))
     .flatMap((t) =>
-      t.evidence
-        .filter((e) => e.level === "unverified")
-        .map((e) => ({ topic_id: t.id, evidence_id: e.id, text: e.text })),
+      unverifiedEvidenceOf(t).map((e) => ({ topic_id: t.id, evidence_id: e.id, text: e.text })),
     );
   return {
     passable: open_topics.length === 0 && unverified_evidence.length === 0,

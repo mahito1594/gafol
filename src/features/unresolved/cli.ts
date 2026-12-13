@@ -8,13 +8,19 @@ import { sessionRow, unresolvedTopics } from "./core.ts";
 
 export const listCommand: CliCommand = {
   path: ["list"],
-  summary: "List sessions, or unresolved topics across past sessions",
+  summary: "List sessions, or topics that still need attention across sessions",
   help: `Usage: gafol list [--unresolved] [--repo <slug|current> | --all-repos]
 
 Without --unresolved: list the sessions of the repository.
-With --unresolved: list every topic that is open, proposed, investigating or
-deferred in any session (including closed ones), with its session. Use it at
-the start of a new discussion to pick up what earlier sessions left behind.
+With --unresolved: list, from every session (including closed ones), each
+topic that still needs attention, with its session and a reason:
+  undecided            the topic is open, proposed, investigating or deferred
+  unverified_evidence  the topic is settled (decided, resolved) but has
+                       evidence still at level unverified
+Rejected topics are never listed. Each row carries the topic's unverified
+evidence (empty when there is none). Use it at the start of a new discussion
+to pick up what earlier sessions left behind; unresolved_count in the session
+list counts the same topics.
 
 Options:
   --unresolved   List unresolved topics instead of sessions
@@ -28,7 +34,12 @@ Output (stdout, JSON):
   --unresolved:
   { "topics": [{ "session": { "session_id": "...", "title": "...", "state": "closed", ... },
                  "topic": { "id": "T4", "parent_id": null, "title": "...", "summary": "...",
-                            "status": "deferred", "actor": "human", "updated_at": "..." } }] }`,
+                            "status": "deferred", "actor": "human", "updated_at": "...",
+                            "reason": "undecided", "unverified_evidence": [] } },
+               { "session": { ... },
+                 "topic": { "id": "T2", ..., "status": "decided", "actor": "human",
+                            "reason": "unverified_evidence",
+                            "unverified_evidence": [{ "id": "E1", "text": "...", "ref": "..." }] } }] }`,
   run: (argv, ctx) => {
     const flags = parseFlags(argv, {
       unresolved: { type: "boolean" },

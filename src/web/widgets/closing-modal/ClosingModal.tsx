@@ -28,7 +28,7 @@ export const ClosingModal = (props: Props) => (
       <div class="modal-body">
         <Show
           when={!props.gate.passable}
-          fallback={<p class="modal-lead">未決論点・未確認前提はありません。このセッションを閉じますか？</p>}
+          fallback={<p class="modal-lead">閉じるのを妨げる未決論点・未確認前提はありません。このセッションを閉じますか？</p>}
         >
           <p class="modal-lead">未決論点・未確認前提が残っているため確認を求めています。</p>
           <For each={props.gate.open_topics}>
@@ -45,6 +45,11 @@ export const ClosingModal = (props: Props) => (
               </div>
             )}
           </For>
+          <Show when={props.gate.unverified_evidence.length > 0}>
+            <p class="modal-note" data-testid="unverified-note">
+              未確認前提は未確認のまま残ります。閉じた後も <code>gafol list --unresolved</code> で確認できます。
+            </p>
+          </Show>
         </Show>
         <Show when={props.error}>
           <p class="notice error">{props.error}</p>
@@ -63,7 +68,7 @@ export const ClosingModal = (props: Props) => (
           }
         >
           <button class="btn primary" data-testid="defer-close" disabled={props.busy} onClick={() => props.onClose(true)}>
-            残件をすべて保留にして閉じる (--defer-open)
+            未決の論点を保留にして閉じる (--defer-open)
           </button>
         </Show>
       </div>

@@ -18,7 +18,8 @@ Options:
   --defer-open    Close anyway: every open, proposed or investigating topic
                   becomes deferred (it shows up later in \`gafol list --unresolved\`).
                   Decided/resolved topics keep their decision; their unverified
-                  evidence stays unverified.
+                  evidence stays unverified and is listed later by
+                  \`gafol list --unresolved\` (reason "unverified_evidence").
 
 Output (stdout, JSON):
   blocked (exit 2):
