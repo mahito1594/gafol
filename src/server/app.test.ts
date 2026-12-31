@@ -78,11 +78,34 @@ describe("POST /api/submit", () => {
     expect(last.event === "human_submit" && last.responses[1]).toEqual({ topic_id: "T2", action: "investigate" });
   });
 
+  it("accepts a decision and several questions on the same topic", async () => {
+    const { app } = setup();
+    const res = await post(app, "/api/submit", {
+      responses: [
+        { topic_id: "T1", action: "question", comment: "one" },
+        { topic_id: "T1", action: "question", comment: "two" },
+        { topic_id: "T1", action: "decide", chosen_option: "A" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const [t1] = ((await res.json()) as any).board.topics;
+    expect(t1.status).toBe("decided");
+    expect(t1.thread.map((e: any) => [e.action, e.comment])).toEqual([
+      ["question", "one"],
+      ["question", "two"],
+      ["decide", undefined],
+    ]);
+  });
+
   it.each([
     ["empty responses", { responses: [] }],
     ["unknown topic", { responses: [{ topic_id: "T9", action: "defer" }] }],
     ["unknown option", { responses: [{ topic_id: "T1", action: "decide", chosen_option: "Z" }] }],
     ["missing option", { responses: [{ topic_id: "T1", action: "decide" }] }],
+    [
+      "two status-setting responses on one topic",
+      { responses: [{ topic_id: "T2", action: "defer" }, { topic_id: "T2", action: "investigate" }] },
+    ],
     ["bad action", { responses: [{ topic_id: "T1", action: "nuke" }] }],
     ["invalid JSON", "{nope"],
   ])("rejects %s with 400 and writes nothing", async (_name, body) => {

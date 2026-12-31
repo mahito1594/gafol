@@ -23,6 +23,11 @@ describe("pendingWakeEvents", () => {
     expect(pendingWakeEvents(log, INITIAL_CURSOR, new Set([3])).map((e) => e.seq)).toEqual([4]);
   });
 
+  it("is not woken by the agent's own reply", () => {
+    const replied = events(INIT, topic("T1"), { event: "agent_reply", topic_id: "T1", body: "answer" });
+    expect(pendingWakeEvents(replied, INITIAL_CURSOR)).toEqual([]);
+  });
+
   it("never moves the cursor backwards", () => {
     expect(advanceCursor({ last_consumed_seq: 9 }, [])).toEqual({ last_consumed_seq: 9 });
   });

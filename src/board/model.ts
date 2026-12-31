@@ -87,6 +87,12 @@ export const HumanActionSchema = v.picklist(HUMAN_ACTIONS);
 export type HumanAction = v.InferOutput<typeof HumanActionSchema>;
 
 /**
+ * Actions that set the topic's status. One submission may carry at most one
+ * of them per topic; questions are not limited.
+ */
+export const STATUS_ACTIONS: readonly HumanAction[] = ["decide", "investigate", "defer"];
+
+/**
  * Statuses an agent may move an existing topic to. "decided" is reserved for
  * the human (Web UI submissions); an agent proposes instead and waits.
  */
@@ -125,14 +131,30 @@ export type EvidenceItem = {
   readonly ref: string;
 };
 
-export type TopicResponse = {
+type ThreadEntryHeader = {
+  /** Seq of the event the entry came from. Entries of one submission share it. */
   readonly seq: number;
   readonly timestamp: string;
   readonly actor: Actor;
+};
+
+/** One reaction of a `human_submit`. */
+export type HumanActionEntry = ThreadEntryHeader & {
+  readonly kind: "human_action";
   readonly action: HumanAction;
   readonly chosen_option?: OptionId;
   readonly comment?: string;
 };
+
+/** An agent's answer or report (`agent_reply`). */
+export type AgentReplyEntry = ThreadEntryHeader & {
+  readonly kind: "agent_reply";
+  readonly body: NonEmptyText;
+  /** Diagram explaining this reply; the topic's own diagram is `Topic.mermaid`. */
+  readonly mermaid: string | null;
+};
+
+export type ThreadEntry = HumanActionEntry | AgentReplyEntry;
 
 /**
  * A decision exists only on decided topics. Encoding it as a union keeps the
@@ -160,7 +182,11 @@ export type Topic = TopicDecision & {
   readonly mermaid: string | null;
   readonly options: readonly OptionItem[];
   readonly evidence: readonly EvidenceItem[];
-  readonly responses: readonly TopicResponse[];
+  /**
+   * The conversation, oldest first. The list is append-only, so an entry's
+   * position identifies it; `seq` alone does not.
+   */
+  readonly thread: readonly ThreadEntry[];
   readonly updated_at: string;
 };
 

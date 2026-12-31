@@ -1,6 +1,17 @@
 /** The single screen: one session's board. Owns the live snapshot, selection and drafts. */
 import { createMemo, createSignal, onSettled, Show } from "solid-js";
-import { chooseAction, incompleteTopics, pickOption, queuedCount, toResponses, typeComment } from "../../features/draft/model.ts";
+import {
+  addQuestion,
+  chooseAction,
+  editCurrent,
+  editQuestion,
+  incompleteTopics,
+  pickOption,
+  queuedCount,
+  removeQuestion,
+  toResponses,
+  typeComment,
+} from "../../features/draft/model.ts";
 import { createDraftStore } from "../../features/draft/store.ts";
 import { createTheme } from "../../features/theme/theme.ts";
 import { api, subscribeBoard } from "../../shared/api/client.ts";
@@ -133,20 +144,23 @@ export const BoardPage = () => {
                     <TopicDetail
                       topic={t()}
                       parent={parent()}
-                      selectedOption={drafts.drafts()[t().id]?.option ?? null}
+                      selectedOption={drafts.get(t().id).current.option}
                       readonly={readonly()}
                       theme={theme.theme()}
-                      onSelectOption={(id) => drafts.update(t().id, (d) => pickOption(d, id))}
+                      onSelectOption={(id) => drafts.update(t().id, (d) => editCurrent(d, (c) => pickOption(c, id)))}
                       onJump={setSelectedId}
                     />
                     <DecisionDock
                       topic={t()}
-                      draft={drafts.drafts()[t().id]}
+                      draft={drafts.get(t().id)}
                       readonly={readonly()}
-                      onAction={(a) => drafts.update(t().id, (d) => chooseAction(d, a, t()))}
-                      onOption={(id) => drafts.update(t().id, (d) => pickOption(d, id))}
-                      onComment={(text) => drafts.update(t().id, (d) => typeComment(d, text))}
-                      onClear={() => drafts.clear(t().id)}
+                      onAction={(a) => drafts.update(t().id, (d) => editCurrent(d, (c) => chooseAction(c, a, t())))}
+                      onOption={(id) => drafts.update(t().id, (d) => editCurrent(d, (c) => pickOption(c, id)))}
+                      onComment={(text) => drafts.update(t().id, (d) => editCurrent(d, (c) => typeComment(c, text)))}
+                      onClear={() => drafts.clearCurrent(t().id)}
+                      onAddQuestion={() => drafts.update(t().id, addQuestion)}
+                      onEditQuestion={(i, text) => drafts.update(t().id, (d) => editQuestion(d, i, text))}
+                      onRemoveQuestion={(i) => drafts.update(t().id, (d) => removeQuestion(d, i))}
                     />
                   </>
                 )}

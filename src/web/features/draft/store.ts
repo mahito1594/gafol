@@ -5,14 +5,14 @@
  */
 import { createSignal } from "solid-js";
 import type { TopicId } from "../../shared/api/types.ts";
-import { EMPTY_DRAFT, withoutTopics, type Draft, type Drafts } from "./model.ts";
+import { EMPTY_DRAFT, EMPTY_TOPIC_DRAFT, withoutTopics, type Drafts, type TopicDraft } from "./model.ts";
+import { parseDrafts } from "./persisted.ts";
 
 const storageKey = (sessionId: string) => `gafol:drafts:${sessionId}`;
 
 const load = (sessionId: string): Drafts => {
   try {
-    const raw = sessionStorage.getItem(storageKey(sessionId));
-    return raw ? (JSON.parse(raw) as Drafts) : {};
+    return parseDrafts(sessionStorage.getItem(storageKey(sessionId)));
   } catch {
     return {};
   }
@@ -40,15 +40,18 @@ export const createDraftStore = (sessionId: () => string | undefined) => {
       loadedFor = id;
       setDrafts(load(id));
     },
-    get: (id: TopicId): Draft | undefined => drafts()[id],
-    update: (id: TopicId, f: (d: Draft | undefined) => Draft) => {
+    get: (id: TopicId): TopicDraft => drafts()[id] ?? EMPTY_TOPIC_DRAFT,
+    update: (id: TopicId, f: (d: TopicDraft) => TopicDraft) => {
       const current = drafts();
-      write({ ...current, [id]: f(current[id]) });
+      write({ ...current, [id]: f(current[id] ?? EMPTY_TOPIC_DRAFT) });
     },
-    clear: (id: TopicId) => write(withoutTopics(drafts(), [id])),
+    /** Withdraw the edited reaction; added questions are removed one by one. */
+    clearCurrent: (id: TopicId) => {
+      const current = drafts();
+      write({ ...current, [id]: { ...(current[id] ?? EMPTY_TOPIC_DRAFT), current: EMPTY_DRAFT } });
+    },
     clearMany: (ids: readonly TopicId[]) => write(withoutTopics(drafts(), ids)),
   };
 };
 
 export type DraftStore = ReturnType<typeof createDraftStore>;
-export { EMPTY_DRAFT };

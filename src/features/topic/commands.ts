@@ -1,4 +1,4 @@
-/** Topic commands: create/update a topic and change its status. */
+/** Topic commands: create/update a topic, change its status and reply in its thread. */
 import * as v from "valibot";
 import type { NewEvent } from "../../board/events.ts";
 import {
@@ -84,3 +84,37 @@ export const decideTopicStatus = (input: TopicStatusInput): Result<readonly NewE
       },
     },
   ]);
+
+/** One reply (flags, or one item of the `--file` JSON). Strict like the inputs above. */
+export const TopicReplyInputSchema = v.strictObject({
+  topic: TopicIdSchema,
+  body: NonEmptyTextSchema,
+  mermaid: v.optional(v.nullable(v.string())),
+});
+export type TopicReplyInput = v.InferOutput<typeof TopicReplyInputSchema>;
+
+/**
+ * `--file` JSON: one reply or a non-empty array of replies. A single reply is
+ * wrapped first instead of using a union, whose errors would not say which
+ * reply and field are wrong.
+ */
+export const TopicReplyFileSchema = v.pipe(
+  v.unknown(),
+  v.transform((x) => (Array.isArray(x) ? (x as unknown[]) : [x])),
+  v.array(TopicReplyInputSchema),
+  v.minLength(1, "must contain at least one reply"),
+);
+
+/** One event per reply; `commit` appends all of them or none. */
+export const decideTopicReply = (replies: readonly TopicReplyInput[]): Result<readonly NewEvent[], never> =>
+  ok(
+    replies.map((r): NewEvent => ({
+      actor: "agent",
+      body: {
+        event: "agent_reply",
+        topic_id: r.topic,
+        body: r.body,
+        ...(r.mermaid != null ? { mermaid: r.mermaid } : {}),
+      },
+    })),
+  );

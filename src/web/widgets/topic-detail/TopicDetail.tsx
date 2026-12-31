@@ -1,11 +1,11 @@
 /** Right pane (scrollable): everything needed to judge one topic. */
-import { createEffect, For, Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { EvidenceList } from "../../entities/evidence/EvidenceList.tsx";
 import { ComparisonTable } from "../../entities/option/ComparisonTable.tsx";
 import { STATUS_META } from "../../entities/topic/status.ts";
-import { ACTION_LABELS } from "../../features/draft/model.ts";
 import type { OptionId, Topic, TopicId } from "../../shared/api/types.ts";
 import { MermaidDiagram } from "../../shared/ui/MermaidDiagram.tsx";
+import { TopicThread } from "./TopicThread.tsx";
 
 type Props = {
   topic: Topic;
@@ -16,8 +16,6 @@ type Props = {
   onSelectOption: (id: OptionId) => void;
   onJump: (id: TopicId) => void;
 };
-
-const RECENT_RESPONSES = 3;
 
 export const TopicDetail = (props: Props) => {
   let scroller!: HTMLDivElement;
@@ -67,26 +65,6 @@ export const TopicDetail = (props: Props) => {
         </div>
       </Show>
 
-      <Show when={props.topic.responses.length > 0}>
-        <div class="section">
-          <div class="section-title">
-            <span>直近の反応</span>
-            <span class="section-hint">全 {props.topic.responses.length} 件</span>
-          </div>
-          <div class="response-list">
-            <For each={props.topic.responses.slice(-RECENT_RESPONSES).reverse()}>
-              {(r) => (
-                <div class="response-row">
-                  <span class="mini-badge">{ACTION_LABELS[r.action]}{r.chosen_option ? `:${r.chosen_option}` : ""}</span>
-                  <span class="response-comment">{r.comment ?? ""}</span>
-                  <span class="src-ref">{new Date(r.timestamp).toLocaleString()}</span>
-                </div>
-              )}
-            </For>
-          </div>
-        </div>
-      </Show>
-
       <div class="section">
         <div class="section-title">
           <span>前提・根拠</span>
@@ -119,6 +97,10 @@ export const TopicDetail = (props: Props) => {
             <MermaidDiagram source={source()} theme={props.theme} />
           </div>
         )}
+      </Show>
+
+      <Show when={props.topic.thread.length > 0}>
+        <TopicThread entries={props.topic.thread} theme={props.theme} />
       </Show>
     </div>
   );

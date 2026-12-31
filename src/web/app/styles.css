@@ -662,12 +662,21 @@ pre.payload {
 .evidence-text { white-space: pre-wrap; }
 .decided-banner { border-color: var(--green); background: var(--green-bg); }
 
-.response-list { display: flex; flex-direction: column; gap: 4px; }
-.response-row {
-  display: flex; align-items: baseline; gap: 8px; font-size: 12.5px;
-  padding: 5px 10px; border: 1px dashed var(--border); border-radius: 6px;
+.thread { display: flex; flex-direction: column; gap: 8px; }
+.thread-entry {
+  max-width: 85%; min-width: 0; padding: 7px 11px;
+  border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px;
 }
-.response-comment { color: var(--text-muted); white-space: pre-wrap; }
+.thread-entry.human { align-self: flex-end; background: var(--accent-bg); border-color: var(--accent); }
+.thread-entry.agent { align-self: flex-start; background: var(--bg-card); }
+.thread-meta { display: flex; align-items: baseline; gap: 8px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.thread-time { font-family: var(--font-mono); font-weight: 400; color: var(--text-dim); }
+.thread-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 3px; }
+.thread-entry .diagram-box { margin-top: 8px; }
+
+.queued-questions { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; max-height: 130px; overflow-y: auto; }
+.queued-question { display: flex; align-items: center; gap: 8px; }
+.queued-question .mini-badge, .queued-question .btn, .comment-row .btn { flex-shrink: 0; }
 
 table.comp-table tbody tr.disabled { cursor: default; }
 table.comp-table td { white-space: pre-wrap; }
