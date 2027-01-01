@@ -76,18 +76,28 @@ export const TopicBoard = (props: Props) => {
       <Show when={props.tab !== null}>
         <nav class="tabs" aria-label="表示する列">
           <For each={TURNS}>
-            {(turn) => (
-              <button
-                type="button"
-                class="tab"
-                data-tab={turn}
-                aria-current={props.tab === turn ? "true" : undefined}
-                onClick={() => props.onTab(turn)}
-              >
-                <span>{TURN_SHORT_LABELS[turn]}</span>
-                <span class="tab-count">{props.topics.filter((t) => turnOf(t) === turn).length}</span>
-              </button>
-            )}
+            {(turn) => {
+              const topics = () => props.topics.filter((t) => turnOf(t) === turn);
+              return (
+                <button
+                  type="button"
+                  class="tab"
+                  data-tab={turn}
+                  aria-current={props.tab === turn ? "true" : undefined}
+                  onClick={() => props.onTab(turn)}
+                >
+                  <span>{TURN_SHORT_LABELS[turn]}</span>
+                  <span class="tab-count">
+                    {topics().length}
+                    {/* The cards say which topic it is, but only the open tab shows its cards. */}
+                    <Show when={topics().some(props.hasNewReply)}>
+                      <span class="tab-new" />
+                      <span class="visually-hidden">新しい返信あり</span>
+                    </Show>
+                  </span>
+                </button>
+              );
+            }}
           </For>
         </nav>
       </Show>

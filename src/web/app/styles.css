@@ -691,8 +691,10 @@ table.comp-table td { line-height: 1.5; white-space: pre-wrap; }
   .repo-badge, .open-count { display: none; }
   .session-title { flex: 1; }
   .header-right .stat-pill { margin-right: auto; }
-  .header.with-back { flex-direction: row; align-items: center; justify-content: space-between; padding: 6px 12px 6px 4px; }
-  .header.with-back :is(.header-left, .stat-pill) { display: none; }
+  .header.with-back { flex-flow: row wrap; align-items: center; justify-content: space-between; padding: 6px 12px 6px 4px; }
+  .header.with-back .header-right { margin-left: auto; }
+  /* Only what the human must know while reading stays: a lost connection or a closed session. */
+  .header.with-back :is(.session-title, .stat-pill, .agent-status:not(.offline, .closed)) { display: none; }
   .back {
     appearance: none; border: 0; background: none; color: var(--accent);
     font: inherit; min-height: 44px; padding: 0 10px; white-space: nowrap; cursor: pointer;
@@ -708,7 +710,8 @@ table.comp-table td { line-height: 1.5; white-space: pre-wrap; }
   }
   .tab[aria-current] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
   .tab:focus-visible { outline-offset: -3px; }
-  .tab-count { font-weight: 700; }
+  .tab-count { position: relative; font-weight: 700; }
+  .tab-new { position: absolute; top: 50%; left: calc(100% + 5px); width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--accent); }
   .tabbed .column { flex: 1; border: 0; border-radius: 0; background: none; }
   /* The open tab says the same. */
   .tabbed .column-head { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -731,7 +734,7 @@ table.comp-table td { line-height: 1.5; white-space: pre-wrap; }
   .comp-table td:nth-child(2) { font-weight: 600; }
   table.comp-table td[data-label] { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); align-items: baseline; }
   .comp-table td[data-label]::before { content: attr(data-label); font-size: var(--text-sm); color: var(--text-muted); }
-  .rev-tag { justify-self: start; }
+  .rev-tag { justify-self: start; white-space: normal; }
 
   .choice-box { flex-wrap: wrap; gap: 6px 10px; }
   .choice-box strong { flex: 1; }

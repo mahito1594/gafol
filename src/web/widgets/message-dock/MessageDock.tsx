@@ -9,7 +9,7 @@ import { isPlainEnter } from "../../shared/ui/keyboard.ts";
 type Props = {
   text: string;
   readonly: boolean;
-  /** No room for the keys in the placeholder. */
+  /** Room for a short placeholder only. */
   narrow: boolean;
   onText: (text: string) => void;
   onAdd: () => void;
@@ -25,7 +25,7 @@ export const MessageDock = (props: Props) => (
       placeholder={
         props.readonly
           ? "クローズ済みのセッションです"
-          : `質問や補足を書く${props.narrow ? "" : "。Enter で追加、Shift+Enter で改行"}`
+          : `質問や補足を書く。Enter で追加${props.narrow ? "" : "、Shift+Enter で改行"}`
       }
       value={props.text}
       onInput={(text) => props.onText(text)}
