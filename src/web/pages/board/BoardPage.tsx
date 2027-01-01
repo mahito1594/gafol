@@ -18,11 +18,13 @@ import {
   withdrawChoice,
   type TopicDraft,
 } from "../../features/draft/model.ts";
+import type { Turn } from "../../entities/topic/turn.ts";
 import { createDraftStore } from "../../features/draft/store.ts";
 import { createSeenStore } from "../../features/seen/store.ts";
 import { createTheme } from "../../features/theme/theme.ts";
 import { api, subscribeBoard } from "../../shared/api/client.ts";
 import type { BoardSnapshot, TopicId } from "../../shared/api/types.ts";
+import { createNarrow } from "../../shared/ui/narrow.ts";
 import { ClosingModal } from "../../widgets/closing-modal/ClosingModal.tsx";
 import { Header } from "../../widgets/header/Header.tsx";
 import { MessageDock } from "../../widgets/message-dock/MessageDock.tsx";
@@ -37,6 +39,9 @@ export const BoardPage = () => {
   const [connected, setConnected] = createSignal(false);
   /** The topic on screen; null shows the board. */
   const [openId, setOpenId] = createSignal<TopicId | null>(null);
+  /** The column on screen where there is room for only one. */
+  const [tab, setTab] = createSignal<Turn>("you");
+  const narrow = createNarrow();
   const [busy, setBusy] = createSignal(false);
   const [sending, setSending] = createSignal(false);
   const [notice, setNotice] = createSignal<Notice | null>(null);
@@ -58,7 +63,12 @@ export const BoardPage = () => {
       });
     }
   };
-  const focusCard = (id: string) => document.querySelector<HTMLElement>(`.card[data-topic="${id}"]`)?.focus();
+  /** The card, or the open tab if the card is in a column that is not on screen. */
+  const focusCard = (id: string) =>
+    (
+      document.querySelector<HTMLElement>(`.card[data-topic="${id}"]`) ??
+      document.querySelector<HTMLElement>(".tab[aria-current]")
+    )?.focus();
   /** A reply that arrives while the tab is in the background is not seen until the human comes back. */
   const markOpenSeen = (s: BoardSnapshot | undefined) => {
     if (document.visibilityState !== "visible") return;
@@ -182,6 +192,7 @@ export const BoardPage = () => {
           <Header
             snapshot={s()}
             connected={connected()}
+            onBack={narrow() && topic() ? backToBoard : null}
             onToggleTheme={theme.toggle}
             onClose={() => setClosing({ error: null })}
           />
@@ -201,6 +212,8 @@ export const BoardPage = () => {
                     topics={s().board.topics}
                     drafts={drafts.drafts()}
                     hasNewReply={seen.hasNewReply}
+                    tab={narrow() ? tab() : null}
+                    onTab={setTab}
                     onOpen={openTopic}
                   />
                 </Show>
@@ -211,11 +224,13 @@ export const BoardPage = () => {
                 const update = (f: (d: TopicDraft) => TopicDraft) => drafts.update(t().id, f);
                 return (
                   <main class="detail-pane">
-                    <div class="detail-nav">
-                      <button type="button" class="btn" id="back-to-board" onClick={backToBoard}>
-                        ← ボードに戻る
-                      </button>
-                    </div>
+                    <Show when={!narrow()}>
+                      <div class="detail-nav">
+                        <button type="button" class="btn" id="back-to-board" onClick={backToBoard}>
+                          ← ボードに戻る
+                        </button>
+                      </div>
+                    </Show>
                     <TopicDetail
                       topic={t()}
                       parent={parent()}
@@ -237,6 +252,7 @@ export const BoardPage = () => {
                     <MessageDock
                       text={draft().text}
                       readonly={readonly()}
+                      narrow={narrow()}
                       onText={(text) => update((d) => typeText(d, text))}
                       onAdd={() => update(addQuestion)}
                     />

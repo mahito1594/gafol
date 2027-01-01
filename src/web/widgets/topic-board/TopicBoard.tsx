@@ -1,8 +1,11 @@
-/** The start screen: every topic as a card, in columns by whose turn it is. */
+/**
+ * The start screen: every topic as a card, in columns by whose turn it is. A
+ * narrow window shows one column at a time, and tabs with every column's count.
+ */
 import { createMemo, For, Show } from "solid-js";
 import { STATUS_META, statusText } from "../../entities/topic/status.ts";
 import { treeOrder } from "../../entities/topic/tree.ts";
-import { awaitsAnswer, TURN_LABELS, turnOf, TURNS } from "../../entities/topic/turn.ts";
+import { awaitsAnswer, TURN_LABELS, TURN_SHORT_LABELS, turnOf, TURNS, type Turn } from "../../entities/topic/turn.ts";
 import { badgeLabel, type Drafts } from "../../features/draft/model.ts";
 import type { Topic, TopicId } from "../../shared/api/types.ts";
 
@@ -10,6 +13,9 @@ type Props = {
   topics: readonly Topic[];
   drafts: Drafts;
   hasNewReply: (topic: Topic) => boolean;
+  /** The one column on a narrow window; null shows all of them. */
+  tab: Turn | null;
+  onTab: (turn: Turn) => void;
   onOpen: (id: TopicId) => void;
 };
 
@@ -63,10 +69,29 @@ export const TopicBoard = (props: Props) => {
     const d = props.drafts[t.id];
     return d ? badgeLabel(d, t) : null;
   };
+  const columns = (): readonly Turn[] => (props.tab === null ? TURNS : [props.tab]);
   return (
-    <main class="board">
+    <main class={["board", { tabbed: props.tab !== null }]}>
       <h1 class="visually-hidden">論点のボード</h1>
-      <For each={TURNS}>
+      <Show when={props.tab !== null}>
+        <nav class="tabs" aria-label="表示する列">
+          <For each={TURNS}>
+            {(turn) => (
+              <button
+                type="button"
+                class="tab"
+                data-tab={turn}
+                aria-current={props.tab === turn ? "true" : undefined}
+                onClick={() => props.onTab(turn)}
+              >
+                <span>{TURN_SHORT_LABELS[turn]}</span>
+                <span class="tab-count">{props.topics.filter((t) => turnOf(t) === turn).length}</span>
+              </button>
+            )}
+          </For>
+        </nav>
+      </Show>
+      <For each={columns()}>
         {(turn) => {
           const topics = createMemo(() => ordered().filter((t) => turnOf(t) === turn));
           return (

@@ -60,10 +60,10 @@ export const ComparisonTable = (props: Props) => (
                 </span>
               </td>
               <td>{o.label}</td>
-              <td>{o.gain}</td>
-              <td>{o.lose}</td>
-              <td>{o.break_cond}</td>
-              <td>
+              <td data-label="得るもの">{o.gain}</td>
+              <td data-label="失うもの">{o.lose}</td>
+              <td data-label="破綻条件">{o.break_cond}</td>
+              <td data-label="可逆性">
                 <span class="rev-tag">{o.reversibility}</span>
               </td>
             </tr>

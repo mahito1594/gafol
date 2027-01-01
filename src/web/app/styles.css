@@ -680,3 +680,75 @@ table.comp-table td { line-height: 1.5; white-space: pre-wrap; }
 .modal-note { margin-bottom: 0; font-size: var(--text-md); color: var(--text-muted); }
 .modal-note code { font-family: var(--font-mono); }
 .dock-hint { font-size: var(--text-md); color: var(--amber); }
+
+/* ---- Narrow window (phone): one column with tabs, options as cards -------- */
+/* The same width as in shared/ui/narrow.ts. Controls are at least 44px high. */
+@media (width < 48rem) {
+  .app, .loading { height: 100dvh; }
+  .btn, .act-btn, .opt-btn, .link-btn { min-height: 44px; }
+
+  .header { flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 12px; }
+  .repo-badge, .open-count { display: none; }
+  .session-title { flex: 1; }
+  .header-right .stat-pill { margin-right: auto; }
+  .header.with-back { flex-direction: row; align-items: center; justify-content: space-between; padding: 6px 12px 6px 4px; }
+  .header.with-back :is(.header-left, .stat-pill) { display: none; }
+  .back {
+    appearance: none; border: 0; background: none; color: var(--accent);
+    font: inherit; min-height: 44px; padding: 0 10px; white-space: nowrap; cursor: pointer;
+  }
+
+  .board.tabbed { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+  .tabs { display: flex; flex-shrink: 0; overflow-x: auto; background: var(--bg-elevated); border-bottom: 1px solid var(--border-strong); }
+  .tab {
+    appearance: none; flex: 1 0 auto; min-height: 56px; padding: 6px 4px 5px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-muted);
+    font: inherit; line-height: 1.35; white-space: nowrap; cursor: pointer;
+  }
+  .tab[aria-current] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+  .tab:focus-visible { outline-offset: -3px; }
+  .tab-count { font-weight: 700; }
+  .tabbed .column { flex: 1; border: 0; border-radius: 0; background: none; }
+  /* The open tab says the same. */
+  .tabbed .column-head { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tabbed .column-cards { gap: 10px; padding: 12px; }
+  .card { padding: 12px; gap: 6px; }
+
+  .detail-scroll { padding: 14px 16px 20px; }
+  .detail-header { flex-direction: column-reverse; gap: 6px; }
+  .breadcrumb { flex-wrap: wrap; }
+  .evidence-row { flex-wrap: wrap; }
+  .evidence-text { flex: 1 1 200px; }
+  .src-ref { width: 100%; max-width: none; margin: 0; }
+
+  .comp-table-wrap { border: 0; background: none; overflow: visible; }
+  table.comp-table, .comp-table tbody { display: flex; flex-direction: column; gap: 10px; }
+  .comp-table thead { display: none; }
+  .comp-table tr { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
+  .comp-table tr.chosen-row { border-color: var(--accent); }
+  table.comp-table td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .comp-table td:nth-child(2) { font-weight: 600; }
+  table.comp-table td[data-label] { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); align-items: baseline; }
+  .comp-table td[data-label]::before { content: attr(data-label); font-size: var(--text-sm); color: var(--text-muted); }
+  .rev-tag { justify-self: start; }
+
+  .choice-box { flex-wrap: wrap; gap: 6px 10px; }
+  .choice-box strong { flex: 1; }
+  .choice-box .comment-input { order: 1; flex: 1 0 100%; min-height: 44px; }
+  .thread-entry { max-width: 94%; }
+  .thread-meta { flex-wrap: wrap; }
+  .edit-actions { flex-wrap: wrap; }
+
+  .growing { min-height: 44px; }
+  .message-dock { padding: 8px 12px; border-top-width: 1px; }
+  .submit-bar { padding: 8px 12px 12px; gap: 8px; }
+  .submit-summary { width: 100%; font-size: var(--text-sm); }
+  .submit-actions { width: 100%; }
+  .written-hint { width: 100%; font-size: var(--text-sm); }
+  .submit-actions .btn { padding-inline: 10px; white-space: nowrap; }
+  .submit-actions .primary { flex: 1; }
+
+  .modal-foot { flex-wrap: wrap; }
+  .modal-foot .btn { flex: 1 0 auto; max-width: 100%; }
+}

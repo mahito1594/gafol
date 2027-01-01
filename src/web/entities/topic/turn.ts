@@ -11,6 +11,9 @@ export const TURN_LABELS: Record<Turn, string> = {
   done: "完了",
 };
 
+/** For the tabs, which share one line on a phone. */
+export const TURN_SHORT_LABELS: Record<Turn, string> = { ...TURN_LABELS, agent: "エージェント" };
+
 const lastReplySeq = (t: Topic): number => t.thread.findLast((e) => e.kind === "agent_reply")?.seq ?? 0;
 
 /** What the human asked for since the agent's last reply. */
