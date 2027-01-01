@@ -29,14 +29,17 @@ Typical workflow (agent):
   4. Ask the human to run \`gafol serve\` in a host terminal of this repository.
   5. gafol wait                          # run in the background; returns the
                                          # human's responses as JSON
-  6. React: research topics marked "investigate", answer "question" comments,
-     update topics/evidence, then \`gafol wait\` again.
+  6. React: research topics marked "investigate", then answer them and every
+     "question" with \`gafol topic reply\` (never by rewriting the summary);
+     update options/evidence as needed, then \`gafol wait\` again.
   7. gafol close                         # exit 2 lists what is still unsettled;
      gafol close --defer-open            # or defer the rest and close
 
 Concepts:
   topic     one discussion point: T1, T1.1 (child of T1), T2, ...
             status: open | investigating | proposed | decided | deferred | resolved | rejected
+  thread    the topic's conversation: the human's reactions and the agent's
+            replies, oldest first. The summary only defines the question.
   option    a row of the topic's comparison table (A, B, ...); append-only,
             shown in registration order, ids never change
   roles     the human decides; the agent proposes. Only the human sets

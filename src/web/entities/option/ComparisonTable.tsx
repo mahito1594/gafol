@@ -1,13 +1,16 @@
 /**
  * Comparison table of a topic's options. Rows always appear in registration
- * order (never sorted by recommendation); clicking a row selects that option.
+ * order (never sorted by recommendation). Pressing an option's button chooses
+ * it; once the topic is decided, the table only shows which one was taken.
  */
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import type { OptionId, OptionItem } from "../../shared/api/types.ts";
 
 type Props = {
   options: readonly OptionItem[];
+  /** The option of the unsent or delivered decision. */
   selected: OptionId | null;
+  decided: boolean;
   disabled: boolean;
   onSelect: (id: OptionId) => void;
 };
@@ -30,14 +33,25 @@ export const ComparisonTable = (props: Props) => (
           {(o) => (
             <tr
               data-option={o.id}
-              class={{ "chosen-row": props.selected === o.id, disabled: props.disabled }}
-              onClick={() => {
-                if (!props.disabled) props.onSelect(o.id);
+              class={{
+                "chosen-row": props.selected === o.id,
+                "passed-row": props.decided && props.selected !== o.id,
               }}
             >
               <td>
                 <span class="opt-id">
-                  {o.id}
+                  <button
+                    class={["opt-btn", { selected: props.selected === o.id }]}
+                    aria-label={`案${o.id}で決定する`}
+                    aria-pressed={props.selected === o.id ? "true" : "false"}
+                    disabled={props.disabled || props.decided}
+                    onClick={() => props.onSelect(o.id)}
+                  >
+                    案{o.id}
+                  </button>
+                  <Show when={props.decided && props.selected === o.id}>
+                    <span class="decided-mark">決定</span>
+                  </Show>
                   {o.recommended ? <span class="rec-star">★ AI推奨</span> : null}
                 </span>
               </td>

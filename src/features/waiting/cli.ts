@@ -151,7 +151,7 @@ Block until the human acts in the Web UI, then print what happened and exit.
 Run it in the background after registering topics, and read its output when
 it finishes. Wake-up events:
 
-  human_submit   the human sent reactions to one or more topics ([まとめて送信])
+  human_submit   the human sent reactions to one or more topics ([返答を送信])
   wait_release   the human pressed [チャットへ戻る (待機解除)]: continue in chat
   session_close  the session was closed (from the browser or \`gafol close\`)
 
@@ -179,6 +179,7 @@ Output (stdout, JSON):
       { "seq": 14, "event": "human_submit", "actor": "human", "timestamp": "...",
         "responses": [
           { "topic_id": "T1", "action": "investigate", "comment": "measure it first" },
+          { "topic_id": "T2", "action": "question", "comment": "does it work offline?" },
           { "topic_id": "T2", "action": "decide", "chosen_option": "A", "comment": "go" }
         ] } ] }
   { "status": "timeout" }                      (exit 124)
@@ -193,9 +194,20 @@ Errors (stderr, JSON, exit 1):
 
 Actions in responses and what they did to the topic:
   decide       → status decided (chosen_option, comment as reason)
-  investigate  → status investigating: research more, then update the topic
+  investigate  → status investigating: research more, then report with a reply
   defer        → status deferred: leave it for a later session
   question     → a question or objection in comment; a proposed topic reopens as open
+
+How to respond:
+  - Answer every question and report on every investigate with
+    \`gafol topic reply\`. Do not overwrite the topic's summary with the answer;
+    the summary defines the question and stays as it is.
+  - One submission can hold several questions on the same topic, and at most
+    one decide, investigate or defer per topic. Answer all the questions.
+  - A question can come together with a decide, as for T2 above. The topic is
+    decided, but the question still needs an answer: reply to it and leave the
+    status alone.
+  - Your own replies do not wake \`gafol wait\`, so you can reply and then wait.
 
 Exit codes: 0 event/closed, 124 timeout, 1 error (see above, or session not found).
 

@@ -3,7 +3,7 @@ import { closeCommand } from "../features/closing/cli.ts";
 import { evidenceAddCommand, evidenceUpdateCommand } from "../features/evidence/cli.ts";
 import { optionAddCommand } from "../features/option/cli.ts";
 import { initCommand, statusCommand } from "../features/session/cli.ts";
-import { topicStatusCommand, topicUpsertCommand } from "../features/topic/cli.ts";
+import { topicReplyCommand, topicStatusCommand, topicUpsertCommand } from "../features/topic/cli.ts";
 import { listCommand } from "../features/unresolved/cli.ts";
 import { waitCommand } from "../features/waiting/cli.ts";
 import { serveCommand } from "../server/serve.ts";
@@ -16,6 +16,7 @@ export const COMMANDS: readonly CliCommand[] = [
   listCommand,
   topicUpsertCommand,
   topicStatusCommand,
+  topicReplyCommand,
   optionAddCommand,
   evidenceAddCommand,
   evidenceUpdateCommand,

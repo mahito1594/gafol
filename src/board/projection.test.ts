@@ -24,7 +24,7 @@ describe("project", () => {
     expect(p.board?.topics).toEqual([]);
   });
 
-  it("keeps options, evidence and responses on partial topic_upsert", () => {
+  it("keeps options, evidence and the thread on partial topic_upsert", () => {
     const { board: b } = board(
       INIT,
       topic("T1", { summary: "first" }),
@@ -38,7 +38,7 @@ describe("project", () => {
     expect(t.summary).toBe("second");
     expect(t.options.map((o) => o.id)).toEqual(["A"]);
     expect(t.evidence.map((e) => e.id)).toEqual(["E1"]);
-    expect(t.responses).toHaveLength(1);
+    expect(t.thread).toHaveLength(1);
   });
 
   it("requires a title for a new topic", () => {
@@ -131,7 +131,7 @@ describe("project", () => {
       topic("T4", { status: "investigating" }),
     ] as const;
 
-    it("applies the four actions and records responses", () => {
+    it("applies the four actions and records them in the thread", () => {
       const { board: b } = board(...base, {
         event: "human_submit",
         actor: "human",
@@ -147,8 +147,9 @@ describe("project", () => {
       expect(t2).toMatchObject({ status: "open", actor: "human" });
       expect(t3).toMatchObject({ status: "deferred", actor: "human" });
       expect(t4).toMatchObject({ status: "investigating", actor: "agent" });
-      expect(t1!.responses).toEqual([
+      expect(t1!.thread).toEqual([
         {
+          kind: "human_action",
           seq: 8,
           timestamp: expect.any(String),
           actor: "human",
@@ -157,7 +158,7 @@ describe("project", () => {
           comment: "B is safer",
         },
       ]);
-      expect(t2!.responses[0]).toMatchObject({ action: "question", comment: "what about X?" });
+      expect(t2!.thread[0]).toMatchObject({ action: "question", comment: "what about X?" });
     });
 
     it("investigate clears an earlier decision", () => {
@@ -182,7 +183,42 @@ describe("project", () => {
       expect(r.board.topics[2]!.status).toBe("open");
     });
 
-    it("rejects empty and duplicate submissions", () => {
+    it("accepts any number of questions on one topic and keeps their order under one seq", () => {
+      const r = board(...base, {
+        event: "human_submit",
+        actor: "human",
+        responses: [
+          { topic_id: "T2", action: "question", comment: "first" },
+          { topic_id: "T3", action: "question", comment: "elsewhere" },
+          { topic_id: "T2", action: "question", comment: "second" },
+          { topic_id: "T2", action: "question", comment: "third" },
+        ],
+      });
+      expect(codes(r)).toEqual([]);
+      const thread = r.board.topics[1]!.thread;
+      expect(thread.map((e) => [e.seq, e.kind === "human_action" && e.comment])).toEqual([
+        [8, "first"],
+        [8, "second"],
+        [8, "third"],
+      ]);
+    });
+
+    it.each([
+      ["decide", "decided"],
+      ["investigate", "investigating"],
+      ["defer", "deferred"],
+    ])("ends in the status of %s whether a question comes before or after it", (action, status) => {
+      const settle = { topic_id: "T2", action };
+      const question = { topic_id: "T2", action: "question", comment: "why?" };
+      for (const responses of [[settle, question], [question, settle]]) {
+        const r = board(...base, { event: "human_submit", actor: "human", responses });
+        expect(codes(r)).toEqual([]);
+        expect(r.board.topics[1]).toMatchObject({ status, actor: "human" });
+        expect(r.board.topics[1]!.thread).toHaveLength(2);
+      }
+    });
+
+    it("rejects a submission that is empty or sets one topic's status twice", () => {
       const r = board(
         ...base,
         { event: "human_submit", actor: "human", responses: [] },
@@ -196,6 +232,73 @@ describe("project", () => {
         },
       );
       expect(codes(r)).toEqual(["empty_submit", "duplicate_response"]);
+    });
+  });
+
+  describe("agent_reply", () => {
+    const ask = {
+      event: "human_submit",
+      actor: "human",
+      responses: [{ topic_id: "T1", action: "question", comment: "why?" }],
+    } as const;
+
+    it("adds replies to the thread in log order and leaves the rest of the topic alone", () => {
+      const before = board(INIT, topic("T1", { summary: "the question", mermaid: "flowchart LR" }), ask);
+      const r = board(
+        INIT,
+        topic("T1", { summary: "the question", mermaid: "flowchart LR" }),
+        ask,
+        { event: "agent_reply", topic_id: "T1", body: "because", mermaid: "flowchart TD" },
+        ask,
+        { event: "agent_reply", topic_id: "T1", body: "again" },
+      );
+      expect(codes(r)).toEqual([]);
+      const { thread, updated_at: _u, ...rest } = r.board.topics[0]!;
+      const { thread: _t, updated_at: _v, ...restBefore } = before.board.topics[0]!;
+      expect(rest).toEqual(restBefore);
+      expect(thread.map((e) => [e.seq, e.actor, e.kind])).toEqual([
+        [3, "human", "human_action"],
+        [4, "agent", "agent_reply"],
+        [5, "human", "human_action"],
+        [6, "agent", "agent_reply"],
+      ]);
+      expect(thread[1]).toEqual({
+        kind: "agent_reply",
+        seq: 4,
+        timestamp: expect.any(String),
+        actor: "agent",
+        body: "because",
+        mermaid: "flowchart TD",
+      });
+      expect(thread[3]).toMatchObject({ body: "again", mermaid: null });
+    });
+
+    it("answers a question on a decided topic without touching the decision", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        option("T1", "A"),
+        {
+          event: "human_submit",
+          actor: "human",
+          responses: [
+            { topic_id: "T1", action: "question", comment: "offline too?" },
+            { topic_id: "T1", action: "decide", chosen_option: "A" },
+          ],
+        },
+        { event: "agent_reply", topic_id: "T1", body: "yes" },
+      );
+      expect(codes(r)).toEqual([]);
+      expect(r.board.topics[0]).toMatchObject({ status: "decided", decided_option: "A", actor: "human" });
+      expect(r.board.topics[0]!.thread).toHaveLength(3);
+    });
+
+    it("rejects an unknown topic and a closed session", () => {
+      const reply = { event: "agent_reply", topic_id: "T1", body: "x" };
+      expect(codes(board(INIT, reply))).toEqual(["topic_not_found"]);
+      expect(codes(board(INIT, topic("T1"), { event: "session_close", deferred_ids: [] }, reply))).toEqual([
+        "session_closed",
+      ]);
     });
   });
 

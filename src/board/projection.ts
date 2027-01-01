@@ -11,9 +11,11 @@ import type { BoardEvent, SubmittedResponse } from "./events.ts";
 import {
   AGENT_STATUSES,
   isHumanSettled,
+  STATUS_ACTIONS,
   undecided,
   type Actor,
   type BoardState,
+  type HumanActionEntry,
   type OptionId,
   type Topic,
   type TopicDecision,
@@ -199,7 +201,7 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       mermaid: e.mermaid ?? null,
       options: [],
       evidence: [],
-      responses: [],
+      thread: [],
       updated_at: e.timestamp,
     };
     return ok({ ...board, topics: [...board.topics, created] });
@@ -298,6 +300,29 @@ const onStatusChange: Handler<"status_change"> = (board, e) => {
   );
 };
 
+/** A reply only adds to the conversation; it never changes the status. */
+const onAgentReply: Handler<"agent_reply"> = (board, e) => {
+  const topic = requireTopic(board, e.topic_id);
+  if (!topic.ok) return topic;
+  return ok(
+    replaceTopic(board, {
+      ...topic.value,
+      thread: [
+        ...topic.value.thread,
+        {
+          kind: "agent_reply",
+          seq: e.seq,
+          timestamp: e.timestamp,
+          actor: e.actor,
+          body: e.body,
+          mermaid: e.mermaid ?? null,
+        },
+      ],
+      updated_at: e.timestamp,
+    }),
+  );
+};
+
 /** The decision state a topic moves to when a human responds to it. */
 const decisionAfterResponse = (
   t: Topic,
@@ -314,16 +339,21 @@ const decisionAfterResponse = (
       return ok(undecided("deferred"));
     case "question":
       // A question reopens an AI proposal; otherwise the status is kept and
-      // only the response history records the question.
+      // only the thread records the question.
       return ok(t.status === "proposed" ? undecided("open") : t);
   }
 };
 
 const onHumanSubmit: Handler<"human_submit"> = (board, e) => {
   if (e.responses.length === 0) return fail("empty_submit", "a submission needs at least one response");
-  const ids = e.responses.map((r) => r.topic_id);
+  const ids = e.responses.filter((r) => STATUS_ACTIONS.includes(r.action)).map((r) => r.topic_id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
-  if (dup) return fail("duplicate_response", `topic ${dup} appears more than once in one submission`);
+  if (dup) {
+    return fail(
+      "duplicate_response",
+      `topic ${dup} has more than one of ${STATUS_ACTIONS.join(", ")} in one submission`,
+    );
+  }
 
   let next = board;
   for (const r of e.responses) {
@@ -332,7 +362,8 @@ const onHumanSubmit: Handler<"human_submit"> = (board, e) => {
     const t = topic.value;
     const decision = decisionAfterResponse(t, r);
     if (!decision.ok) return decision;
-    const response = {
+    const entry: HumanActionEntry = {
+      kind: "human_action",
       seq: e.seq,
       timestamp: e.timestamp,
       actor: e.actor,
@@ -346,7 +377,7 @@ const onHumanSubmit: Handler<"human_submit"> = (board, e) => {
       // decide/investigate/defer are the human's call even if the status is
       // unchanged; a question only counts when it reopened a proposal.
       actor: r.action === "question" ? actorAfter(t, decision.value.status, e.actor) : e.actor,
-      responses: [...t.responses, response],
+      thread: [...t.thread, entry],
       updated_at: e.timestamp,
     });
   }
@@ -412,6 +443,8 @@ export const applyEvent = (
         return onEvidenceUpdate(board, e);
       case "status_change":
         return onStatusChange(board, e);
+      case "agent_reply":
+        return onAgentReply(board, e);
       case "human_submit":
         return onHumanSubmit(board, e);
       case "wait_release":
