@@ -1,31 +1,50 @@
 /** Right pane (scrollable): everything needed to judge one topic. */
-import { createEffect, For, Show } from "solid-js";
+import { createEffect, createMemo, Show } from "solid-js";
 import { EvidenceList } from "../../entities/evidence/EvidenceList.tsx";
-import { ComparisonTable } from "../../entities/option/ComparisonTable.tsx";
 import { STATUS_META } from "../../entities/topic/status.ts";
-import { ACTION_LABELS } from "../../features/draft/model.ts";
+import type { Choice, Question, StatusAction } from "../../features/draft/model.ts";
 import type { OptionId, Topic, TopicId } from "../../shared/api/types.ts";
 import { MermaidDiagram } from "../../shared/ui/MermaidDiagram.tsx";
+import { TopicChoice } from "./TopicChoice.tsx";
+import { TopicThread } from "./TopicThread.tsx";
 
 type Props = {
   topic: Topic;
   parent: Topic | undefined;
-  selectedOption: OptionId | null;
+  choice: Choice | null;
+  needsOption: boolean;
+  /** Unsent questions, shown at the end of the thread. */
+  questions: readonly Question[];
   readonly: boolean;
   theme: "light" | "dark";
-  onSelectOption: (id: OptionId) => void;
   onJump: (id: TopicId) => void;
+  onChoose: (action: StatusAction, option: OptionId | null) => void;
+  onReason: (text: string) => void;
+  onWithdraw: () => void;
+  onEditQuestion: (id: number, text: string) => void;
+  onFinishQuestion: (id: number) => void;
+  onRemoveQuestion: (id: number) => void;
 };
-
-const RECENT_RESPONSES = 3;
 
 export const TopicDetail = (props: Props) => {
   let scroller!: HTMLDivElement;
-  // Each topic starts at the top; the dock below stays where it is.
+  // Each topic starts at the top; the input below stays where it is. Effects
+  // rerun for every snapshot, and the memo keeps an unchanged id from scrolling.
+  const topicId = createMemo(() => props.topic.id);
   createEffect(
-    () => props.topic.id,
+    () => topicId(),
     () => {
       scroller.scrollTop = 0;
+    },
+  );
+  // Adding a question scrolls to it, like a chat.
+  const lastQuestion = createMemo(() => props.questions.at(-1)?.id ?? 0);
+  let seen: { topic: TopicId; last: number } | undefined;
+  createEffect(
+    () => ({ topic: topicId(), last: lastQuestion() }),
+    (now) => {
+      if (seen?.topic === now.topic && now.last > seen.last) scroller.scrollTop = scroller.scrollHeight;
+      seen = now;
     },
   );
   return (
@@ -67,26 +86,6 @@ export const TopicDetail = (props: Props) => {
         </div>
       </Show>
 
-      <Show when={props.topic.responses.length > 0}>
-        <div class="section">
-          <div class="section-title">
-            <span>直近の反応</span>
-            <span class="section-hint">全 {props.topic.responses.length} 件</span>
-          </div>
-          <div class="response-list">
-            <For each={props.topic.responses.slice(-RECENT_RESPONSES).reverse()}>
-              {(r) => (
-                <div class="response-row">
-                  <span class="mini-badge">{ACTION_LABELS[r.action]}{r.chosen_option ? `:${r.chosen_option}` : ""}</span>
-                  <span class="response-comment">{r.comment ?? ""}</span>
-                  <span class="src-ref">{new Date(r.timestamp).toLocaleString()}</span>
-                </div>
-              )}
-            </For>
-          </div>
-        </div>
-      </Show>
-
       <div class="section">
         <div class="section-title">
           <span>前提・根拠</span>
@@ -94,20 +93,15 @@ export const TopicDetail = (props: Props) => {
         <EvidenceList items={props.topic.evidence} />
       </div>
 
-      <Show when={props.topic.options.length > 0}>
-        <div class="section">
-          <div class="section-title">
-            <span>比較表（ID・並び順固定）</span>
-            <span class="section-hint">行クリックで選択肢を選択</span>
-          </div>
-          <ComparisonTable
-            options={props.topic.options}
-            selected={props.selectedOption}
-            disabled={props.readonly}
-            onSelect={props.onSelectOption}
-          />
-        </div>
-      </Show>
+      <TopicChoice
+        topic={props.topic}
+        choice={props.choice}
+        needsOption={props.needsOption}
+        readonly={props.readonly}
+        onChoose={props.onChoose}
+        onReason={props.onReason}
+        onWithdraw={props.onWithdraw}
+      />
 
       <Show when={props.topic.mermaid}>
         {(source) => (
@@ -119,6 +113,18 @@ export const TopicDetail = (props: Props) => {
             <MermaidDiagram source={source()} theme={props.theme} />
           </div>
         )}
+      </Show>
+
+      <Show when={props.topic.thread.length > 0 || props.questions.length > 0}>
+        <TopicThread
+          entries={props.topic.thread}
+          questions={props.questions}
+          readonly={props.readonly}
+          theme={props.theme}
+          onEdit={props.onEditQuestion}
+          onFinish={props.onFinishQuestion}
+          onRemove={props.onRemoveQuestion}
+        />
       </Show>
     </div>
   );

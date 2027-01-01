@@ -1,8 +1,9 @@
 /** Slim full-width bottom bar: unsent count, release the agent, send everything. */
 import { Show } from "solid-js";
+import type { UnsentSummary } from "../../features/draft/model.ts";
 
 type Props = {
-  count: number;
+  unsent: UnsentSummary;
   readonly: boolean;
   agentWaiting: boolean;
   busy: boolean;
@@ -16,16 +17,17 @@ export const SubmitBar = (props: Props) => (
     <div class="submit-summary" data-testid="submit-summary">
       <Show
         when={props.notice}
-        fallback={
-          props.count > 0
-            ? `未送信の反応: ${props.count} 件（左ペインの ◆ 項目がまとめて送信されます）`
-            : "未送信の反応はありません"
-        }
+        fallback={`未送信 ${props.unsent.count} 件${props.unsent.breakdown ? `（${props.unsent.breakdown}）` : ""}`}
       >
         {(n) => <span class={["notice", n().kind]}>{n().text}</span>}
       </Show>
     </div>
     <div class="submit-actions">
+      <Show when={props.unsent.written > 0}>
+        <span class="written-hint" data-testid="written-hint">
+          書きかけ {props.unsent.written} 件（送信に含まない）
+        </span>
+      </Show>
       <button
         class="btn subtle"
         title={props.agentWaiting ? "" : "待機中のエージェントはいません"}
@@ -37,10 +39,10 @@ export const SubmitBar = (props: Props) => (
       <button
         class="btn primary"
         data-testid="submit"
-        disabled={props.readonly || props.busy || props.count === 0}
+        disabled={props.readonly || props.busy || props.unsent.count === 0}
         onClick={() => props.onSubmit()}
       >
-        まとめて送信 ({props.count})
+        返答を送信 ({props.unsent.count})
       </button>
     </div>
   </footer>

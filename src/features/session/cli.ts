@@ -95,9 +95,13 @@ Output (stdout, JSON):
         "options": [{ "id": "A", "recommended": true, "label": "...", "gain": "...",
                       "lose": "...", "break_cond": "...", "reversibility": "..." }],
         "evidence": [{ "id": "E1", "level": "primary|docs|unverified", "text": "...", "ref": "..." }],
-        "responses": [{ "seq": 9, "timestamp": "...", "actor": "human",
-                        "action": "decide|investigate|defer|question",
-                        "chosen_option": "A", "comment": "..." }],
+        "thread": [
+          { "kind": "human_action", "seq": 9, "timestamp": "...", "actor": "human",
+            "action": "decide|investigate|defer|question",
+            "chosen_option": "A", "comment": "..." },
+          { "kind": "agent_reply", "seq": 12, "timestamp": "...", "actor": "agent",
+            "body": "...", "mermaid": "flowchart LR ..." | null }
+        ],
         "updated_at": "..."
       }]
     },
@@ -105,7 +109,10 @@ Output (stdout, JSON):
     "gate": { "passable": false, "open_topics": [...], "unverified_evidence": [...] },
     "open_count": 1,
     "unverified_count": 0
-  }`,
+  }
+
+"thread" is the topic's conversation, oldest first. Reactions sent in one
+submission share the same seq; their order in the array is the order sent.`,
   run: (argv, ctx) => {
     const flags = parseFlags(argv, { session: { type: "string" } });
     if (!flags.ok) return usageError(ctx, flags.error.message, "status");

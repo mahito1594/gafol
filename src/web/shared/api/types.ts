@@ -6,14 +6,16 @@ export type { BoardSnapshot } from "../../../features/session/summary.ts";
 export type { GateResult } from "../../../features/closing/gate.ts";
 export type { SubmittedResponse } from "../../../board/events.ts";
 export type {
+  AgentReplyEntry,
   BoardState,
   EvidenceItem,
   EvidenceLevel,
   HumanAction,
+  HumanActionEntry,
   OptionId,
   OptionItem,
+  ThreadEntry,
   Topic,
   TopicId,
-  TopicResponse,
   TopicStatus,
 } from "../../../board/model.ts";

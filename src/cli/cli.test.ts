@@ -105,11 +105,24 @@ describe("help", () => {
   it("documents the workflow and every command", async () => {
     const r = await gafol(["--help"]);
     expect(r.code).toBe(0);
-    for (const c of ["init", "status", "list", "topic upsert", "topic status", "option add", "evidence add", "evidence update", "wait", "close", "serve"]) {
+    for (const c of ["init", "status", "list", "topic upsert", "topic status", "topic reply", "option add", "evidence add", "evidence update", "wait", "close", "serve"]) {
       expect(r.out).toContain(`gafol ${c}`);
     }
     const sub = await gafol(["option", "add", "--help"]);
     expect(sub.out).toContain('"break_cond"');
+  });
+
+  it("tells the agent to answer with replies, also on decided topics, and shows the thread format", async () => {
+    for (const command of [["wait"], ["topic", "reply"]]) {
+      const { out } = await gafol([...command, "--help"]);
+      const text = out.replace(/\s+/g, " ");
+      expect(text).toContain("Do not overwrite the topic's summary");
+      expect(text).toMatch(/question can (come|arrive) together with a deci(de|sion)/);
+    }
+    const status = (await gafol(["status", "--help"])).out;
+    expect(status).toContain('"thread"');
+    expect(status).toContain('"agent_reply"');
+    expect(status).not.toContain('"responses"');
   });
 
   it("rejects unknown commands and flags as usage errors", async () => {
@@ -196,6 +209,65 @@ describe("session flow", () => {
     await gafol(["topic", "upsert", "--title", "Another"]);
     const closed = await gafol(["close", "--defer-open"]);
     expect(closed.json).toEqual({ closed: true, deferred_ids: ["T2"] });
+  });
+});
+
+describe("topic reply", () => {
+  const threads = async () =>
+    (await gafol(["status"])).json.board.topics.map((t: any) => [t.id, t.thread.map((e: any) => e.body)]);
+
+  it("posts one reply from flags, with a diagram, and keeps the summary", async () => {
+    await setupBoard();
+    await gafol(["topic", "upsert", "--id", "T1", "--summary", "the question"]);
+    const r = await gafol(["topic", "reply", "--topic", "T1", "--body", "answer", "--mermaid-file", "-"], "flowchart LR\n  A --> B\n");
+    expect(r.code).toBe(0);
+    expect(r.json).toEqual({
+      replies: [{ seq: expect.any(Number), topic_id: "T1", body: "answer", mermaid: "flowchart LR\n  A --> B\n" }],
+    });
+    const t1 = (await gafol(["status"])).json.board.topics[0];
+    expect(t1).toMatchObject({ summary: "the question", status: "proposed", mermaid: null });
+    expect(t1.thread).toEqual([
+      expect.objectContaining({ kind: "agent_reply", actor: "agent", body: "answer", mermaid: "flowchart LR\n  A --> B\n" }),
+    ]);
+  });
+
+  it("posts replies to several topics from --file, one event each", async () => {
+    await setupBoard();
+    const items = [
+      { topic: "T1", body: "one" },
+      { topic: "T1.1", body: "two", mermaid: "flowchart LR" },
+      { topic: "T1", body: "three" },
+    ];
+    const r = await gafol(["topic", "reply", "--file", "-"], JSON.stringify(items));
+    expect(r.code).toBe(0);
+    const [first, ...rest] = r.json.replies.map((x: any) => x.seq);
+    expect(rest).toEqual([first + 1, first + 2]);
+    expect(await threads()).toEqual([
+      ["T1", ["one", "three"]],
+      ["T1.1", ["two"]],
+    ]);
+    expect((await gafol(["topic", "reply", "--file", "-"], JSON.stringify({ topic: "T1", body: "four" }))).code).toBe(0);
+  });
+
+  it("posts nothing when one of the replies cannot be posted", async () => {
+    await setupBoard();
+    const { readFileSync } = await import("node:fs");
+    const { events: log } = await sessionPathsOf();
+    const before = readFileSync(log, "utf8");
+    const file = (...items: unknown[]) => gafol(["topic", "reply", "--file", "-"], JSON.stringify(items));
+
+    const unknown = await file({ topic: "T1", body: "ok" }, { topic: "T9", body: "lost" });
+    expect([unknown.code, unknown.json.error.code]).toEqual([1, "topic_not_found"]);
+    const blank = await file({ topic: "T1", body: "ok" }, { topic: "T1.1", body: "  " });
+    expect([blank.code, blank.json.error.kind]).toEqual([64, "usage_error"]);
+    expect(blank.json.error.message).toContain("1.body: must not be empty");
+    expect((await file()).code).toBe(64);
+    expect((await file({ topic_id: "T1", body: "wrong key" })).code).toBe(64);
+    expect((await gafol(["topic", "reply", "--topic", "T1", "--body", ""])).code).toBe(64);
+    expect((await gafol(["topic", "reply", "--topic", "T1"])).code).toBe(64);
+    expect((await gafol(["topic", "reply", "--topic", "T1", "--body", "x", "--file", "-"], "[]")).code).toBe(64);
+
+    expect(readFileSync(log, "utf8")).toBe(before);
   });
 });
 

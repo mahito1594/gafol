@@ -1,4 +1,4 @@
-/** `gafol topic upsert` and `gafol topic status`. */
+/** `gafol topic upsert`, `gafol topic status` and `gafol topic reply`. */
 import * as v from "valibot";
 import {
   EXIT,
@@ -12,10 +12,14 @@ import {
   type CliCommand,
 } from "../../cli/runtime.ts";
 import { parseWith } from "../../shared/parse.ts";
+import { all } from "../../shared/result.ts";
 import { commit } from "../../store/event-log.ts";
 import {
+  decideTopicReply,
   decideTopicStatus,
   decideTopicUpsert,
+  TopicReplyFileSchema,
+  TopicReplyInputSchema,
   TopicStatusInputSchema,
   TopicUpsertInputSchema,
 } from "./commands.ts";
@@ -32,14 +36,20 @@ export const topicUpsertCommand: CliCommand = {
                          [--file <json|->] [--session <id>]
 
 Create a topic (one discussion point) or update an existing one. Only the
-fields you pass change; options, evidence and human responses are kept.
+fields you pass change; options, evidence and the conversation thread are kept.
+
+The summary defines the question: the background and what has to be decided.
+Once the discussion has started, leave it as it is. Do not write answers,
+research results or corrections into it, because that erases the question the
+human is looking at; post them with \`gafol topic reply\`.
 
 Options:
   --id <id>             Topic id ("T1", "T1.2"). Omit to create a new topic with
                         the next id: T<n> at top level, <parent>.<n> under --parent
   --parent <id>         Parent topic (must exist; cycles are rejected)
   --title <text>        Title (required when creating)
-  --summary <text>      One-paragraph summary of what is being decided
+  --summary <text>      The question: background and what is being decided, in
+                        one paragraph (answers go to \`gafol topic reply\`)
   --status <status>     New topic: open (default) | proposed | investigating |
                         resolved | rejected | deferred.
                         Existing topic: proposed | investigating | resolved |
@@ -48,7 +58,8 @@ Options:
                         "decided" is set only by the human (Web UI); a topic
                         the human decided or deferred keeps its status, but its
                         other fields can still be edited.
-  --mermaid <src>       Mermaid source of a 2D diagram shown under the topic
+  --mermaid <src>       Mermaid source of the topic's diagram, used to judge it
+                        (a diagram explaining one answer goes with the reply)
   --mermaid-file <path> Read the Mermaid source from a file ("-" = stdin)
   --file <path|->       JSON with any of: id, parent, title, summary, status, mermaid
                         (flags override file values; "-" = stdin)
@@ -167,6 +178,99 @@ Example:
     const r = commit(target.value.paths, () => decideTopicStatus(input.value));
     if (!r.ok) return reportError(ctx, r.error);
     printJson(ctx, { topic: topicOf(r.value.board, input.value.topic) });
+    return EXIT.ok;
+  },
+};
+
+export const topicReplyCommand: CliCommand = {
+  path: ["topic", "reply"],
+  summary: "Answer in a topic's conversation thread",
+  help: `Usage: gafol topic reply --topic <id> --body <text>
+                         [--mermaid <src> | --mermaid-file <path>] [--session <id>]
+       gafol topic reply --file <json|-> [--session <id>]
+
+Post the agent's answer or research report to the conversation thread of a
+topic. The human reads the thread in the Web UI, oldest entry first.
+
+Use it to answer every "question" and to report on every "investigate" that
+\`gafol wait\` returns. Do not overwrite the topic's summary with the answer:
+the summary defines the question and stays as it is. When the answer changes
+the material for the decision, also update it with \`option add\`,
+\`evidence add\`, \`evidence update\` or \`topic upsert --mermaid\`.
+
+A question can arrive together with a decision on the same topic. Answer it
+too, even though the topic is already decided; a reply never changes the
+status, and it does not wake \`gafol wait\`.
+
+Options:
+  --topic <id>          Topic id (required without --file)
+  --body <text>         The reply (required without --file; must not be empty)
+  --mermaid <src>       Mermaid source of a diagram shown inside this reply. The
+                        topic's own diagram (\`topic upsert --mermaid\`) is kept
+  --mermaid-file <path> Read the Mermaid source from a file ("-" = stdin)
+  --file <path|->       JSON instead of the flags above: one reply object or an
+                        array of them, for one or more topics; "-" = stdin
+  --session <id>        Target session
+
+File example:
+  [
+    { "topic": "T1", "body": "Yes, measured: 40 ms at p95." },
+    { "topic": "T2", "body": "The flow is as follows.", "mermaid": "flowchart LR\\n  A --> B" }
+  ]
+All replies are posted, or none: if one of them is invalid or names a topic
+that does not exist, the command fails without posting anything.
+
+Output (stdout, JSON): the posted replies, in input order
+  { "replies": [{ "seq": 12, "topic_id": "T1", "body": "...", "mermaid": null }] }
+Exit codes: 0 ok, 1 unknown topic / closed session, 64 invalid input.
+
+Example:
+  gafol topic reply --topic T1 --body "Anonymous access works because ..."`,
+  run: (argv, ctx) => {
+    const flags = parseFlags(argv, {
+      topic: { type: "string" },
+      body: { type: "string" },
+      mermaid: { type: "string" },
+      "mermaid-file": { type: "string" },
+      file: { type: "string" },
+      session: { type: "string" },
+    });
+    if (!flags.ok) return usageError(ctx, flags.error.message, "topic reply");
+    const f = flags.value.values;
+    if (f.mermaid !== undefined && f["mermaid-file"] !== undefined) {
+      return usageError(ctx, "pass either --mermaid or --mermaid-file, not both", "topic reply");
+    }
+    const single = [f.topic, f.body, f.mermaid, f["mermaid-file"]].some((x) => x !== undefined);
+    if (f.file !== undefined && single) {
+      return usageError(ctx, "--file replaces --topic, --body, --mermaid and --mermaid-file", "topic reply");
+    }
+    const mermaidFile = f["mermaid-file"] !== undefined ? readInputFile(ctx, f["mermaid-file"]) : null;
+    if (mermaidFile && !mermaidFile.ok) return reportError(ctx, mermaidFile.error, EXIT.usage);
+    const mermaid = mermaidFile ? mermaidFile.value : f.mermaid;
+
+    const replies =
+      f.file !== undefined
+        ? readJsonInput(ctx, f.file, TopicReplyFileSchema)
+        : all([
+            parseWith(TopicReplyInputSchema, {
+              topic: f.topic,
+              body: f.body,
+              ...(mermaid !== undefined ? { mermaid } : {}),
+            }),
+          ]);
+    if (!replies.ok) return usageError(ctx, replies.error.message, "topic reply");
+
+    const target = targetSession(ctx, f.session);
+    if (!target.ok) return target.error;
+    const r = commit(target.value.paths, () => decideTopicReply(replies.value));
+    if (!r.ok) return reportError(ctx, r.error);
+    printJson(ctx, {
+      replies: r.value.appended.flatMap((e) =>
+        e.event === "agent_reply"
+          ? [{ seq: e.seq, topic_id: e.topic_id, body: e.body, mermaid: e.mermaid ?? null }]
+          : [],
+      ),
+    });
     return EXIT.ok;
   },
 };

@@ -2,7 +2,7 @@
 import { createMemo, For, Show } from "solid-js";
 import { STATUS_META } from "../../entities/topic/status.ts";
 import { treeRows, type TreeRow } from "../../entities/topic/tree.ts";
-import { badgeLabel, isQueued, type Drafts } from "../../features/draft/model.ts";
+import { badgeLabel, type Drafts } from "../../features/draft/model.ts";
 import type { Topic, TopicId } from "../../shared/api/types.ts";
 
 type Props = {
@@ -17,7 +17,7 @@ const Row = (props: { row: TreeRow; selected: boolean; drafts: Drafts; onSelect:
   const unverified = () => t().evidence.filter((e) => e.level === "unverified").length;
   const queued = () => {
     const d = props.drafts[t().id];
-    return isQueued(d) ? d : undefined;
+    return d ? badgeLabel(d, t()) : null;
   };
   return (
     <div
@@ -46,7 +46,7 @@ const Row = (props: { row: TreeRow; selected: boolean; drafts: Drafts; onSelect:
             <span class="mini-badge actor">調査済</span>
           </Show>
           <Show when={queued()}>
-            {(d) => <span class="mini-badge queued">{badgeLabel(d())}</span>}
+            {(label) => <span class="mini-badge queued">{label()}</span>}
           </Show>
         </div>
       </div>

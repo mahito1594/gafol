@@ -81,6 +81,13 @@ const StatusChangeBody = v.object({
   reason: v.optional(v.string()),
 });
 
+const AgentReplyBody = v.object({
+  event: v.literal("agent_reply"),
+  topic_id: TopicIdSchema,
+  body: NonEmptyTextSchema,
+  mermaid: v.optional(v.nullable(v.string())),
+});
+
 export const SubmittedResponseSchema = v.object({
   topic_id: TopicIdSchema,
   action: HumanActionSchema,
@@ -111,6 +118,7 @@ const bodies = [
   EvidenceAppendBody,
   EvidenceUpdateBody,
   StatusChangeBody,
+  AgentReplyBody,
   HumanSubmitBody,
   WaitReleaseBody,
   SessionCloseBody,
@@ -134,7 +142,10 @@ export const parseBoardEvent = (raw: unknown): Result<BoardEvent, ParseError> =>
 /** An event body together with the actor that issued it, before stamping. */
 export type NewEvent = { readonly actor: BoardEvent["actor"]; readonly body: EventBody };
 
-/** Events that wake up `gafol wait`. */
+/**
+ * Events that wake up `gafol wait`. Agent events are not listed: an agent
+ * that replies and then waits would be woken by its own reply.
+ */
 export const WAKE_EVENTS: readonly EventName[] = ["human_submit", "wait_release", "session_close"];
 
 export const stamp = (e: NewEvent, seq: number, timestamp: string): BoardEvent => ({
