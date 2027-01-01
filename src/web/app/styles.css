@@ -747,7 +747,7 @@ table.comp-table td { line-height: 1.5; white-space: pre-wrap; }
   .edit-actions { flex-wrap: wrap; }
 
   .growing { min-height: 44px; }
-  .message-dock { padding: 8px 12px; border-top-width: 1px; }
+  .message-dock { align-items: flex-end; gap: 8px; padding: 8px 12px; border-top-width: 1px; }
   .submit-bar { padding: 8px 12px 12px; gap: 8px; }
   .submit-summary { width: 100%; font-size: var(--text-sm); }
   .submit-actions { width: 100%; }

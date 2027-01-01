@@ -250,6 +250,7 @@ export const BoardPage = () => {
                       needsOption={needsOption(draft(), t())}
                       questions={draft().questions}
                       readonly={readonly()}
+                      narrow={narrow()}
                       sending={sending()}
                       theme={theme.theme()}
                       onJump={openTopic}

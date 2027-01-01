@@ -44,6 +44,8 @@ const AgentReply = (props: { entry: AgentReplyEntry; theme: Theme }) => {
 
 type QuestionHandlers = {
   readonly: boolean;
+  /** Enter breaks the line, as in the message input. */
+  narrow: boolean;
   /** A submission is under way: what it contains must not change. */
   sending: boolean;
   /** Without a text, starts editing. */
@@ -98,7 +100,7 @@ const UnsentQuestion = (props: QuestionHandlers & { question: Question }) => {
           value={props.question.edit ?? ""}
           onInput={(text) => props.onEdit(id(), text)}
           onKeyDown={(e) => {
-            if (isPlainEnter(e)) {
+            if (!props.narrow && isPlainEnter(e)) {
               e.preventDefault();
               save();
             } else if (isPlainEscape(e)) {
@@ -108,7 +110,9 @@ const UnsentQuestion = (props: QuestionHandlers & { question: Question }) => {
           }}
         />
         <div class="edit-actions">
-          <span class="edit-hint">Enter で保存、Esc でキャンセル</span>
+          <Show when={!props.narrow}>
+            <span class="edit-hint">Enter で保存、Esc でキャンセル</span>
+          </Show>
           <button class="btn small" onClick={cancel}>
             キャンセル
           </button>
@@ -158,6 +162,7 @@ export const TopicThread = (props: Props) => (
           <UnsentQuestion
             question={q()}
             readonly={props.readonly}
+            narrow={props.narrow}
             sending={props.sending}
             onEdit={props.onEdit}
             onSave={props.onSave}
