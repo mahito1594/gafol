@@ -387,7 +387,9 @@ html, body {
   font-size: var(--text-sm);
   color: var(--text-dim);
   margin-left: auto;
-  white-space: nowrap;
+  /* A long URL wraps instead of squeezing the text beside it. */
+  max-width: 45%;
+  overflow-wrap: anywhere;
 }
 
 /* Comparison Table (fixed slot, fixed order) */
@@ -516,6 +518,7 @@ table.comp-table tbody tr.chosen-row {
 /* Slim Bottom Submit Bar (no duplicate chips) */
 .submit-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -530,9 +533,11 @@ table.comp-table tbody tr.chosen-row {
 }
 .submit-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  margin-left: auto;
 }
 
 /* Modal (Closing Gate / Submit Payload Preview) */
