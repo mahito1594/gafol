@@ -41,7 +41,7 @@ export const BoardPage = () => {
   const [openId, setOpenId] = createSignal<TopicId | null>(null);
   /** The column on screen where there is room for only one. */
   const [tab, setTab] = createSignal<Turn>("you");
-  const narrow = createNarrow();
+  const narrow = createNarrow((change) => keepFocus(change));
   const [busy, setBusy] = createSignal(false);
   const [sending, setSending] = createSignal(false);
   const [notice, setNotice] = createSignal<Notice | null>(null);
@@ -53,15 +53,27 @@ export const BoardPage = () => {
   const accept = (s: BoardSnapshot) => {
     drafts.hydrate(s.board.session_id);
     seen.hydrate(s.board.session_id);
-    const focused = document.activeElement?.closest<HTMLElement>(".card")?.dataset.topic;
-    setSnapshot(s);
+    keepFocus(() => setSnapshot(s));
     markOpenSeen(s);
-    // A card that changes columns is a new element, so the old one takes the focus with it.
-    if (focused !== undefined) {
-      requestAnimationFrame(() => {
-        if (document.activeElement === document.body) focusCard(focused);
-      });
-    }
+  };
+  /**
+   * Put the keyboard focus back if the change replaces the element that has it:
+   * a card in another column is a new element, and so are the card, the tab and
+   * the way back when the window becomes narrow or wide.
+   */
+  const keepFocus = (change: () => void) => {
+    const focused = document.activeElement;
+    const card = focused?.closest<HTMLElement>(".card")?.dataset.topic;
+    const column = focused?.closest<HTMLElement>(".tab")?.dataset.tab;
+    const back = focused?.id === "back-to-board";
+    change();
+    if (card === undefined && column === undefined && !back) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      if (card !== undefined) focusCard(card);
+      else if (back) document.getElementById("back-to-board")?.focus();
+      else document.querySelector<HTMLElement>(`.column[data-column="${column}"] .card`)?.focus();
+    });
   };
   /** The card, or the open tab if the card is in a column that is not on screen. */
   const focusCard = (id: string) =>

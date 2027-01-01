@@ -311,7 +311,9 @@ html, body {
   border-bottom: 1px solid var(--border);
   margin-bottom: 16px;
 }
+.detail-title-group { min-width: 0; }
 .detail-title-group h2 {
+  overflow-wrap: anywhere;
   margin: 2px 0 4px;
   font-size: var(--text-lg);
   line-height: 1.4;
@@ -611,14 +613,14 @@ pre.payload {
 .btn:disabled, .act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.small { font-size: var(--text-md); padding: 3px 8px; }
 
-.topic-summary { color: var(--text-muted); font-size: var(--text-md); line-height: 1.7; white-space: pre-wrap; }
+.topic-summary { overflow-wrap: anywhere; color: var(--text-muted); font-size: var(--text-md); line-height: 1.7; white-space: pre-wrap; }
 .section-hint { font-size: var(--text-sm); font-weight: 400; color: var(--text-dim); text-transform: none; letter-spacing: 0; }
 .empty-note { color: var(--text-dim); font-size: var(--text-md); padding: 6px 8px; }
 .empty-board { padding: 18px 24px; color: var(--text-muted); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .loading { display: flex; height: 100vh; align-items: center; justify-content: center; color: var(--text-muted); }
 
-.evidence-text { white-space: pre-wrap; }
+.evidence-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .decided-banner { border-color: var(--green); background: var(--green-bg); }
 
 .thread { display: flex; flex-direction: column; gap: 8px; }
@@ -727,14 +729,15 @@ table.comp-table td { line-height: 1.5; white-space: pre-wrap; }
 
   .comp-table-wrap { border: 0; background: none; overflow: visible; }
   table.comp-table, .comp-table tbody { display: flex; flex-direction: column; gap: 10px; }
-  .comp-table thead { display: none; }
-  .comp-table tr { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
+  /* The column names are on every card, so the head is there for screen readers only. */
+  .comp-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .comp-table tbody tr { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
   .comp-table tr.chosen-row { border-color: var(--accent); }
   table.comp-table td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
   .comp-table td:nth-child(2) { font-weight: 600; }
   table.comp-table td[data-label] { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); align-items: baseline; }
-  .comp-table td[data-label]::before { content: attr(data-label); font-size: var(--text-sm); color: var(--text-muted); }
-  .rev-tag { justify-self: start; white-space: normal; }
+  .comp-table td[data-label]::before { content: attr(data-label); content: attr(data-label) / ""; font-size: var(--text-sm); color: var(--text-muted); }
+  .rev-tag { justify-self: start; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
   .choice-box { flex-wrap: wrap; gap: 6px 10px; }
   .choice-box strong { flex: 1; }
@@ -754,4 +757,25 @@ table.comp-table td { line-height: 1.5; white-space: pre-wrap; }
 
   .modal-foot { flex-wrap: wrap; }
   .modal-foot .btn { flex: 1 0 auto; max-width: 100%; }
+}
+
+/* ---- Low window (a phone on its side): leave the height to the topic ------ */
+@media (height < 30rem) {
+  .growing > textarea, .growing::after { max-height: max(44px, 20vh); }
+  .message-dock { padding-block: 6px; }
+  .submit-bar { padding-block: 6px; row-gap: 2px; }
+  .detail-nav { padding-block: 6px; }
+}
+@media (width < 48rem) and (height < 30rem) {
+  .header { flex-direction: row; align-items: center; padding-block: 4px; }
+  .header-left { flex: 1; }
+  .header-right { flex-wrap: nowrap; }
+  .tab { flex-direction: row; gap: 6px; min-height: 44px; }
+  /* One line with the buttons; text that does not fit beside them goes above. */
+  .submit-actions { display: contents; }
+  .submit-summary { flex: 1; width: auto; }
+  .written-hint { width: auto; }
+  .submit-actions .primary { flex: 0 1 auto; }
+  .submit-bar:has(.written-hint) .submit-summary { flex: 1 0 40%; }
+  .submit-bar:has(.written-hint) .btn { flex: 1; }
 }
