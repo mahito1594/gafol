@@ -16,6 +16,7 @@ type Props = {
   /** Unsent questions, shown at the end of the thread. */
   questions: readonly Question[];
   readonly: boolean;
+  narrow: boolean;
   /** A submission is under way: what it contains must not change. */
   sending: boolean;
   theme: "light" | "dark";
@@ -129,6 +130,7 @@ export const TopicDetail = (props: Props) => {
           entries={props.topic.thread}
           questions={props.questions}
           readonly={props.readonly}
+          narrow={props.narrow}
           sending={props.sending}
           theme={props.theme}
           onEdit={props.onEditQuestion}

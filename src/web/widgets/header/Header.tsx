@@ -1,16 +1,29 @@
-/** Fixed top bar: session identity, agent state, counters, theme and close. */
-import { Match, Switch } from "solid-js";
+/**
+ * Fixed top bar: session identity, agent state, counters, theme and close. On
+ * a narrow window an open topic has the way back here instead of the identity
+ * and the counters.
+ */
+import { Match, Show, Switch } from "solid-js";
 import type { BoardSnapshot } from "../../shared/api/types.ts";
 
 type Props = {
   snapshot: BoardSnapshot;
   connected: boolean;
+  /** Set while a topic is open on a narrow window. */
+  onBack: (() => void) | null;
   onToggleTheme: () => void;
   onClose: () => void;
 };
 
 export const Header = (props: Props) => (
-  <header class="header">
+  <header class={["header", { "with-back": props.onBack !== null }]}>
+    <Show when={props.onBack}>
+      {(back) => (
+        <button type="button" class="back" id="back-to-board" onClick={() => back()()}>
+          ← ボード
+        </button>
+      )}
+    </Show>
     <div class="header-left">
       <span class="repo-badge" title={props.snapshot.board.repo_slug}>
         {props.snapshot.board.repo_name}
@@ -35,7 +48,7 @@ export const Header = (props: Props) => (
       </Switch>
     </div>
     <div class="header-right">
-      <span class="stat-pill" data-testid="open-count">Open: {props.snapshot.open_count}</span>
+      <span class="stat-pill open-count" data-testid="open-count">Open: {props.snapshot.open_count}</span>
       <span class={["stat-pill", { warn: props.snapshot.unverified_count > 0 }]} data-testid="unverified-count">
         未確認前提: {props.snapshot.unverified_count}
       </span>

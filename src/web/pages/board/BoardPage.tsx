@@ -18,11 +18,13 @@ import {
   withdrawChoice,
   type TopicDraft,
 } from "../../features/draft/model.ts";
+import type { Turn } from "../../entities/topic/turn.ts";
 import { createDraftStore } from "../../features/draft/store.ts";
 import { createSeenStore } from "../../features/seen/store.ts";
 import { createTheme } from "../../features/theme/theme.ts";
 import { api, subscribeBoard } from "../../shared/api/client.ts";
 import type { BoardSnapshot, TopicId } from "../../shared/api/types.ts";
+import { createNarrow } from "../../shared/ui/narrow.ts";
 import { ClosingModal } from "../../widgets/closing-modal/ClosingModal.tsx";
 import { Header } from "../../widgets/header/Header.tsx";
 import { MessageDock } from "../../widgets/message-dock/MessageDock.tsx";
@@ -37,6 +39,9 @@ export const BoardPage = () => {
   const [connected, setConnected] = createSignal(false);
   /** The topic on screen; null shows the board. */
   const [openId, setOpenId] = createSignal<TopicId | null>(null);
+  /** The column on screen where there is room for only one. */
+  const [tab, setTab] = createSignal<Turn>("you");
+  const narrow = createNarrow((change) => keepFocus(change));
   const [busy, setBusy] = createSignal(false);
   const [sending, setSending] = createSignal(false);
   const [notice, setNotice] = createSignal<Notice | null>(null);
@@ -48,17 +53,34 @@ export const BoardPage = () => {
   const accept = (s: BoardSnapshot) => {
     drafts.hydrate(s.board.session_id);
     seen.hydrate(s.board.session_id);
-    const focused = document.activeElement?.closest<HTMLElement>(".card")?.dataset.topic;
-    setSnapshot(s);
+    keepFocus(() => setSnapshot(s));
     markOpenSeen(s);
-    // A card that changes columns is a new element, so the old one takes the focus with it.
-    if (focused !== undefined) {
-      requestAnimationFrame(() => {
-        if (document.activeElement === document.body) focusCard(focused);
-      });
-    }
   };
-  const focusCard = (id: string) => document.querySelector<HTMLElement>(`.card[data-topic="${id}"]`)?.focus();
+  /**
+   * Put the keyboard focus back if the change replaces the element that has it:
+   * a card in another column is a new element, and so are the card, the tab and
+   * the way back when the window becomes narrow or wide.
+   */
+  const keepFocus = (change: () => void) => {
+    const focused = document.activeElement;
+    const card = focused?.closest<HTMLElement>(".card")?.dataset.topic;
+    const column = focused?.closest<HTMLElement>(".tab")?.dataset.tab;
+    const back = focused?.id === "back-to-board";
+    change();
+    if (card === undefined && column === undefined && !back) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      if (card !== undefined) focusCard(card);
+      else if (back) document.getElementById("back-to-board")?.focus();
+      else document.querySelector<HTMLElement>(`.column[data-column="${column}"] .card`)?.focus();
+    });
+  };
+  /** The card, or the open tab if the card is in a column that is not on screen. */
+  const focusCard = (id: string) =>
+    (
+      document.querySelector<HTMLElement>(`.card[data-topic="${id}"]`) ??
+      document.querySelector<HTMLElement>(".tab[aria-current]")
+    )?.focus();
   /** A reply that arrives while the tab is in the background is not seen until the human comes back. */
   const markOpenSeen = (s: BoardSnapshot | undefined) => {
     if (document.visibilityState !== "visible") return;
@@ -182,6 +204,7 @@ export const BoardPage = () => {
           <Header
             snapshot={s()}
             connected={connected()}
+            onBack={narrow() && topic() ? backToBoard : null}
             onToggleTheme={theme.toggle}
             onClose={() => setClosing({ error: null })}
           />
@@ -201,6 +224,8 @@ export const BoardPage = () => {
                     topics={s().board.topics}
                     drafts={drafts.drafts()}
                     hasNewReply={seen.hasNewReply}
+                    tab={narrow() ? tab() : null}
+                    onTab={setTab}
                     onOpen={openTopic}
                   />
                 </Show>
@@ -211,11 +236,13 @@ export const BoardPage = () => {
                 const update = (f: (d: TopicDraft) => TopicDraft) => drafts.update(t().id, f);
                 return (
                   <main class="detail-pane">
-                    <div class="detail-nav">
-                      <button type="button" class="btn" id="back-to-board" onClick={backToBoard}>
-                        ← ボードに戻る
-                      </button>
-                    </div>
+                    <Show when={!narrow()}>
+                      <div class="detail-nav">
+                        <button type="button" class="btn" id="back-to-board" onClick={backToBoard}>
+                          ← ボードに戻る
+                        </button>
+                      </div>
+                    </Show>
                     <TopicDetail
                       topic={t()}
                       parent={parent()}
@@ -223,6 +250,7 @@ export const BoardPage = () => {
                       needsOption={needsOption(draft(), t())}
                       questions={draft().questions}
                       readonly={readonly()}
+                      narrow={narrow()}
                       sending={sending()}
                       theme={theme.theme()}
                       onJump={openTopic}
@@ -237,6 +265,7 @@ export const BoardPage = () => {
                     <MessageDock
                       text={draft().text}
                       readonly={readonly()}
+                      narrow={narrow()}
                       onText={(text) => update((d) => typeText(d, text))}
                       onAdd={() => update(addQuestion)}
                     />
