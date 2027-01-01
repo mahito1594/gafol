@@ -28,6 +28,8 @@ export const MermaidDiagram = (props: Props) => {
             theme: theme === "dark" ? "dark" : "default",
             securityLevel: "strict",
             suppressErrorRendering: true,
+            // The themes draw at 14px; the page's body text is 16px.
+            themeVariables: { fontSize: "16px" },
           });
           const { svg, bindFunctions } = await mermaid.render(id, source);
           if (cancelled) return;
