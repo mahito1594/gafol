@@ -37,7 +37,7 @@
     "@solidjs/web": "^2.0.5",
     "@types/node": "^26.6.12",
     "hono": "^5.0.3",
-    "mermaid": "^12.4.1",
+    "mermaid": "^13.0.0",
     "solid-js": "^2.0.5",
     "tsdown": "^0.23.11",
     "typescript": "^7.1.2",
