@@ -1,4 +1,4 @@
-/** The single screen: one session's board. Owns the live snapshot, selection and drafts. */
+/** One session: the board, or one topic opened from it. Owns the live snapshot, the open topic and drafts. */
 import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import {
   activeChoice,
@@ -19,6 +19,7 @@ import {
   type TopicDraft,
 } from "../../features/draft/model.ts";
 import { createDraftStore } from "../../features/draft/store.ts";
+import { createSeenStore } from "../../features/seen/store.ts";
 import { createTheme } from "../../features/theme/theme.ts";
 import { api, subscribeBoard } from "../../shared/api/client.ts";
 import type { BoardSnapshot, TopicId } from "../../shared/api/types.ts";
@@ -26,28 +27,52 @@ import { ClosingModal } from "../../widgets/closing-modal/ClosingModal.tsx";
 import { Header } from "../../widgets/header/Header.tsx";
 import { MessageDock } from "../../widgets/message-dock/MessageDock.tsx";
 import { SubmitBar } from "../../widgets/submit-bar/SubmitBar.tsx";
+import { TopicBoard } from "../../widgets/topic-board/TopicBoard.tsx";
 import { TopicDetail } from "../../widgets/topic-detail/TopicDetail.tsx";
-import { TopicTree } from "../../widgets/topic-tree/TopicTree.tsx";
 
 type Notice = { kind: "info" | "error"; text: string };
 
 export const BoardPage = () => {
   const [snapshot, setSnapshot] = createSignal<BoardSnapshot>();
   const [connected, setConnected] = createSignal(false);
-  const [selectedId, setSelectedId] = createSignal<TopicId | null>(null);
+  /** The topic on screen; null shows the board. */
+  const [openId, setOpenId] = createSignal<TopicId | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [sending, setSending] = createSignal(false);
   const [notice, setNotice] = createSignal<Notice | null>(null);
   const [closing, setClosing] = createSignal<{ error: string | null } | null>(null);
   const theme = createTheme();
   const drafts = createDraftStore(() => snapshot()?.board.session_id);
+  const seen = createSeenStore();
 
   const accept = (s: BoardSnapshot) => {
     drafts.hydrate(s.board.session_id);
+    seen.hydrate(s.board.session_id);
+    const focused = document.activeElement?.closest<HTMLElement>(".card")?.dataset.topic;
     setSnapshot(s);
+    markOpenSeen(s);
+    // A card that changes columns is a new element, so the old one takes the focus with it.
+    if (focused !== undefined) {
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) focusCard(focused);
+      });
+    }
+  };
+  const focusCard = (id: string) => document.querySelector<HTMLElement>(`.card[data-topic="${id}"]`)?.focus();
+  /** A reply that arrives while the tab is in the background is not seen until the human comes back. */
+  const markOpenSeen = (s: BoardSnapshot | undefined) => {
+    if (document.visibilityState !== "visible") return;
+    const open = s?.board.topics.find((t) => t.id === openId());
+    if (open) seen.mark(open);
   };
 
   onSettled(() => subscribeBoard(accept, setConnected));
+  onSettled(() => seen.followOtherTabs());
+  onSettled(() => {
+    const onVisible = () => markOpenSeen(snapshot());
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
 
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const flash = (n: Notice) => {
@@ -58,13 +83,26 @@ export const BoardPage = () => {
 
   const board = () => snapshot()?.board;
   const readonly = () => board()?.state === "closed";
-  const topic = createMemo(() => {
-    const topics = board()?.topics ?? [];
-    return topics.find((t) => t.id === selectedId()) ?? topics[0];
-  });
+  const topic = createMemo(() => board()?.topics.find((t) => t.id === openId()));
   const parent = () => {
     const t = topic();
     return t?.parent_id ? board()?.topics.find((x) => x.id === t.parent_id) : undefined;
+  };
+
+  // Board and topic replace each other, which would drop the keyboard focus:
+  // it goes to the way back, and from there to the card that was opened. The
+  // same holds for the link from a topic to its parent.
+  const openTopic = (id: TopicId) => {
+    const moved = openId() !== id;
+    setOpenId(id);
+    const t = board()?.topics.find((x) => x.id === id);
+    if (t) seen.mark(t);
+    if (moved) requestAnimationFrame(() => document.getElementById("back-to-board")?.focus());
+  };
+  const backToBoard = () => {
+    const id = openId();
+    setOpenId(null);
+    if (id !== null) requestAnimationFrame(() => focusCard(id));
   };
 
   const submit = async () => {
@@ -75,15 +113,17 @@ export const BoardPage = () => {
     // whole batch; point the human at the topic instead.
     const incomplete = incompleteTopics(sent, b);
     if (incomplete.length > 0) {
-      setSelectedId(incomplete[0]!);
+      openTopic(incomplete[0]!);
+      // Focusing scrolls to the comparison table, by the next frame as below.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(".opt-btn:enabled")?.focus());
       flash({ kind: "error", text: `案を選んでください: ${incomplete.map((id) => `#${id}`).join(", ")}` });
       return;
     }
     // Neither the old text nor an unsaved edit is clearly what should be sent.
     const editing = editingTopics(sent, b);
     if (editing.length > 0) {
-      setSelectedId(editing[0]!);
-      // Focusing scrolls to the edit. By the next frame the selected topic is
+      openTopic(editing[0]!);
+      // Focusing scrolls to the edit. By the next frame the topic is
       // shown and has been scrolled to its top.
       requestAnimationFrame(() => document.querySelector<HTMLElement>(".thread-entry.editing textarea")?.focus());
       flash({
@@ -146,55 +186,64 @@ export const BoardPage = () => {
             onClose={() => setClosing({ error: null })}
           />
           <div class="main">
-            <TopicTree
-              topics={s().board.topics}
-              selectedId={topic()?.id ?? null}
-              drafts={drafts.drafts()}
-              onSelect={setSelectedId}
-            />
-            <main class="detail-pane">
-              <Show
-                when={topic()}
-                fallback={
-                  <div class="detail-scroll empty-board">
-                    エージェントが論点を登録するとここに表示されます（`gafol topic upsert`）。
-                  </div>
-                }
-              >
-                {(t) => {
-                  const draft = () => drafts.get(t().id);
-                  const update = (f: (d: TopicDraft) => TopicDraft) => drafts.update(t().id, f);
-                  return (
-                    <>
-                      <TopicDetail
-                        topic={t()}
-                        parent={parent()}
-                        choice={activeChoice(draft(), t())}
-                        needsOption={needsOption(draft(), t())}
-                        questions={draft().questions}
-                        readonly={readonly()}
-                        sending={sending()}
-                        theme={theme.theme()}
-                        onJump={setSelectedId}
-                        onChoose={(action, option) => update((d) => choose(d, action, option))}
-                        onReason={(text) => update((d) => typeReason(d, text))}
-                        onWithdraw={() => update(withdrawChoice)}
-                        onEditQuestion={(id, text) => update((d) => editQuestion(d, id, text))}
-                        onSaveEdit={(id) => update((d) => saveEdit(d, id))}
-                        onCancelEdit={(id) => update((d) => cancelEdit(d, id))}
-                        onRemoveQuestion={(id) => update((d) => removeQuestion(d, id))}
-                      />
-                      <MessageDock
-                        text={draft().text}
-                        readonly={readonly()}
-                        onText={(text) => update((d) => typeText(d, text))}
-                        onAdd={() => update(addQuestion)}
-                      />
-                    </>
-                  );
-                }}
-              </Show>
-            </main>
+            <Show
+              when={topic()}
+              fallback={
+                <Show
+                  when={s().board.topics.length > 0}
+                  fallback={
+                    <main class="empty-board">
+                      エージェントが論点を登録するとここに表示されます（`gafol topic upsert`）。
+                    </main>
+                  }
+                >
+                  <TopicBoard
+                    topics={s().board.topics}
+                    drafts={drafts.drafts()}
+                    hasNewReply={seen.hasNewReply}
+                    onOpen={openTopic}
+                  />
+                </Show>
+              }
+            >
+              {(t) => {
+                const draft = () => drafts.get(t().id);
+                const update = (f: (d: TopicDraft) => TopicDraft) => drafts.update(t().id, f);
+                return (
+                  <main class="detail-pane">
+                    <div class="detail-nav">
+                      <button type="button" class="btn" id="back-to-board" onClick={backToBoard}>
+                        ← ボードに戻る
+                      </button>
+                    </div>
+                    <TopicDetail
+                      topic={t()}
+                      parent={parent()}
+                      choice={activeChoice(draft(), t())}
+                      needsOption={needsOption(draft(), t())}
+                      questions={draft().questions}
+                      readonly={readonly()}
+                      sending={sending()}
+                      theme={theme.theme()}
+                      onJump={openTopic}
+                      onChoose={(action, option) => update((d) => choose(d, action, option))}
+                      onReason={(text) => update((d) => typeReason(d, text))}
+                      onWithdraw={() => update(withdrawChoice)}
+                      onEditQuestion={(id, text) => update((d) => editQuestion(d, id, text))}
+                      onSaveEdit={(id) => update((d) => saveEdit(d, id))}
+                      onCancelEdit={(id) => update((d) => cancelEdit(d, id))}
+                      onRemoveQuestion={(id) => update((d) => removeQuestion(d, id))}
+                    />
+                    <MessageDock
+                      text={draft().text}
+                      readonly={readonly()}
+                      onText={(text) => update((d) => typeText(d, text))}
+                      onAdd={() => update(addQuestion)}
+                    />
+                  </main>
+                );
+              }}
+            </Show>
           </div>
           <SubmitBar
             unsent={summarize(drafts.drafts(), s().board)}

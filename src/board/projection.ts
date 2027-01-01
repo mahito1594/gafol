@@ -156,11 +156,17 @@ const checkAgentStatus = (
 };
 
 /**
- * `actor` records who brought the topic into its current status, so it only
- * follows the event's actor when the status actually changes.
+ * `actor` and `status_seq` record who brought the topic into its current
+ * status and when, so they only change when the status actually changes.
  */
-const actorAfter = (t: Topic, nextStatus: TopicStatus, eventActor: Actor): Actor =>
-  t.status === nextStatus ? t.actor : eventActor;
+const statusOrigin = (
+  t: Topic,
+  nextStatus: TopicStatus,
+  e: Pick<BoardEvent, "actor" | "seq">,
+): Pick<Topic, "actor" | "status_seq"> =>
+  t.status === nextStatus
+    ? { actor: t.actor, status_seq: t.status_seq }
+    : { actor: e.actor, status_seq: e.seq };
 
 // ---------------------------------------------------------------------------
 // Event handlers
@@ -204,6 +210,7 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       summary: e.summary ?? "",
       ...undecided(e.status ?? "open"),
       actor: e.actor,
+      status_seq: e.seq,
       mermaid: e.mermaid ?? null,
       options: [],
       recommended_option: null,
@@ -225,7 +232,7 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       mermaid: e.mermaid === undefined ? existing.mermaid : e.mermaid,
       recommended_option:
         e.recommended_option === undefined ? existing.recommended_option : e.recommended_option,
-      actor: actorAfter(existing, decision.status, e.actor),
+      ...statusOrigin(existing, decision.status, e),
       updated_at: e.timestamp,
     }),
   );
@@ -305,7 +312,7 @@ const onStatusChange: Handler<"status_change"> = (board, e) => {
     replaceTopic(board, {
       ...topic.value,
       ...decision,
-      actor: actorAfter(topic.value, decision.status, e.actor),
+      ...statusOrigin(topic.value, decision.status, e),
       updated_at: e.timestamp,
     }),
   );
@@ -387,7 +394,9 @@ const onHumanSubmit: Handler<"human_submit"> = (board, e) => {
       ...decisionOf(decision.value),
       // decide/investigate/defer are the human's call even if the status is
       // unchanged; a question only counts when it reopened a proposal.
-      actor: r.action === "question" ? actorAfter(t, decision.value.status, e.actor) : e.actor,
+      ...(r.action === "question"
+        ? statusOrigin(t, decision.value.status, e)
+        : { actor: e.actor, status_seq: e.seq }),
       thread: [...t.thread, entry],
       updated_at: e.timestamp,
     });
@@ -409,7 +418,7 @@ const onSessionClose: Handler<"session_close"> = (board, e) => {
     next = replaceTopic(next, {
       ...topic.value,
       ...undecided("deferred"),
-      actor: actorAfter(topic.value, "deferred", e.actor),
+      ...statusOrigin(topic.value, "deferred", e),
       updated_at: e.timestamp,
     });
   }

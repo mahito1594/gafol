@@ -178,7 +178,10 @@ export type Topic = TopicDecision & {
   readonly parent_id: TopicId | null;
   readonly title: NonEmptyText;
   readonly summary: string;
+  /** Who brought the topic into its current status. */
   readonly actor: Actor;
+  /** Seq of the event that brought the topic into its current status. */
+  readonly status_seq: number;
   readonly mermaid: string | null;
   readonly options: readonly OptionItem[];
   /** The option the agent currently recommends (always one of `options`); null = none. */

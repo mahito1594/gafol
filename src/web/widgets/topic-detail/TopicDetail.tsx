@@ -1,4 +1,4 @@
-/** Right pane (scrollable): everything needed to judge one topic. */
+/** One opened topic (scrollable): everything needed to judge one topic. */
 import { createEffect, createMemo, Show } from "solid-js";
 import { EvidenceList } from "../../entities/evidence/EvidenceList.tsx";
 import { STATUS_META } from "../../entities/topic/status.ts";
@@ -60,9 +60,14 @@ export const TopicDetail = (props: Props) => {
               {(p) => (
                 <>
                   <span>/</span>
-                  <a data-testid="jump-parent" onClick={() => props.onJump(p().id)}>
+                  <button
+                    type="button"
+                    class="link-btn"
+                    data-testid="jump-parent"
+                    onClick={() => props.onJump(p().id)}
+                  >
                     ↑ 親 #{p().id} {p().title}
-                  </a>
+                  </button>
                 </>
               )}
             </Show>

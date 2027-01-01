@@ -182,16 +182,15 @@ export const ACTION_LABELS: Record<HumanAction, string> = {
 export const choiceLabel = (c: Choice): string =>
   `${ACTION_LABELS[c.action]}${c.option !== null ? `：案${c.option}` : ""}`;
 
-/** Sidebar badge text, e.g. "◆ 決定:A +質問2" or "◆ 質問2"; null if nothing is unsent. */
+/** E.g. "決定：案B、質問 2"; empty if there are none. */
+const breakdownOf = (choices: readonly Choice[], questions: number): string =>
+  [...choices.map(choiceLabel), ...(questions > 0 ? [`${ACTION_LABELS.question} ${questions}`] : [])].join("、");
+
+/** Card badge text, e.g. "◆ 未送信：決定：案A、質問 2"; null if nothing is unsent. */
 export const badgeLabel = (d: TopicDraft, topic: Topic): string | null => {
-  const questions = d.questions.length;
   const choice = activeChoice(d, topic);
-  if (choice) {
-    const label = `◆ ${ACTION_LABELS[choice.action]}${choice.option !== null ? `:${choice.option}` : ""}`;
-    return questions > 0 ? `${label} +${ACTION_LABELS.question}${questions}` : label;
-  }
-  if (questions === 0) return null;
-  return `◆ ${ACTION_LABELS.question}${questions > 1 ? questions : ""}`;
+  const breakdown = breakdownOf(choice ? [choice] : [], d.questions.length);
+  return breakdown === "" ? null : `◆ 未送信：${breakdown}`;
 };
 
 export type UnsentSummary = {
@@ -208,10 +207,7 @@ export const summarize = (drafts: Drafts, board: BoardState): UnsentSummary => {
   const questions = board.topics.reduce((n, t) => n + draftOf(drafts, t).questions.length, 0);
   return {
     count: choices.length + questions,
-    breakdown: [
-      ...choices.map(choiceLabel),
-      ...(questions > 0 ? [`${ACTION_LABELS.question} ${questions}`] : []),
-    ].join("、"),
+    breakdown: breakdownOf(choices, questions),
     written: board.topics.filter((t) => draftOf(drafts, t).text.trim() !== "").length,
   };
 };
