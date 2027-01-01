@@ -16,13 +16,16 @@ type Props = {
   /** Unsent questions, shown at the end of the thread. */
   questions: readonly Question[];
   readonly: boolean;
+  /** A submission is under way: what it contains must not change. */
+  sending: boolean;
   theme: "light" | "dark";
   onJump: (id: TopicId) => void;
   onChoose: (action: StatusAction, option: OptionId | null) => void;
   onReason: (text: string) => void;
   onWithdraw: () => void;
-  onEditQuestion: (id: number, text: string) => void;
-  onFinishQuestion: (id: number) => void;
+  onEditQuestion: (id: number, text?: string) => void;
+  onSaveEdit: (id: number) => void;
+  onCancelEdit: (id: number) => void;
   onRemoveQuestion: (id: number) => void;
 };
 
@@ -98,6 +101,7 @@ export const TopicDetail = (props: Props) => {
         choice={props.choice}
         needsOption={props.needsOption}
         readonly={props.readonly}
+        sending={props.sending}
         onChoose={props.onChoose}
         onReason={props.onReason}
         onWithdraw={props.onWithdraw}
@@ -120,9 +124,11 @@ export const TopicDetail = (props: Props) => {
           entries={props.topic.thread}
           questions={props.questions}
           readonly={props.readonly}
+          sending={props.sending}
           theme={props.theme}
           onEdit={props.onEditQuestion}
-          onFinish={props.onFinishQuestion}
+          onSave={props.onSaveEdit}
+          onCancel={props.onCancelEdit}
           onRemove={props.onRemoveQuestion}
         />
       </Show>

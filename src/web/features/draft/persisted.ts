@@ -11,7 +11,16 @@ const STATUS_ACTIONS = ["decide", "investigate", "defer"] as const satisfies rea
 
 const TopicDraftSchema = v.object({
   text: v.string(),
-  questions: v.array(v.object({ id: v.number(), comment: v.string() })),
+  questions: v.pipe(
+    v.array(
+      v.object({
+        id: v.number(),
+        comment: v.pipe(v.string(), v.trim()),
+        edit: v.optional(v.nullable(v.string()), null),
+      }),
+    ),
+    v.filterItems((q) => q.comment !== ""),
+  ),
   choice: v.nullable(
     v.object({ action: v.picklist(STATUS_ACTIONS), option: v.nullable(v.string()), reason: v.string() }),
   ),
@@ -24,11 +33,14 @@ const SingleDraftSchema = v.object({
   comment: v.string(),
 });
 
-/** The server checks option ids, so a stored one only needs to be a string. */
+/**
+ * The server checks option ids, so a stored one only needs to be a string.
+ * A reason is a single line now; the earlier format allowed line breaks.
+ */
 const toChoice = (action: StatusAction, option: string | null, reason: string): Choice => ({
   action,
   option: action === "decide" ? (option as OptionId | null) : null,
-  reason,
+  reason: reason.replace(/\r\n?|\n/g, " "),
 });
 
 const parseTopicDraft = (raw: unknown): TopicDraft | null => {

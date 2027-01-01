@@ -1,8 +1,9 @@
 /** Conversation thread of a topic: every entry, oldest first, then the unsent questions. */
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, For, onSettled, Show } from "solid-js";
 import { ACTION_LABELS, type Question } from "../../features/draft/model.ts";
 import type { AgentReplyEntry, HumanActionEntry, ThreadEntry } from "../../shared/api/types.ts";
-import { isPlainEnter } from "../../shared/ui/keyboard.ts";
+import { GrowingTextarea } from "../../shared/ui/GrowingTextarea.tsx";
+import { isPlainEnter, isPlainEscape } from "../../shared/ui/keyboard.ts";
 import { MermaidDiagram } from "../../shared/ui/MermaidDiagram.tsx";
 
 type Theme = "light" | "dark";
@@ -43,46 +44,78 @@ const AgentReply = (props: { entry: AgentReplyEntry; theme: Theme }) => {
 
 type QuestionHandlers = {
   readonly: boolean;
-  onEdit: (id: number, text: string) => void;
-  onFinish: (id: number) => void;
+  /** A submission is under way: what it contains must not change. */
+  sending: boolean;
+  /** Without a text, starts editing. */
+  onEdit: (id: number, text?: string) => void;
+  onSave: (id: number) => void;
+  onCancel: (id: number) => void;
   onRemove: (id: number) => void;
 };
 
 const UnsentQuestion = (props: QuestionHandlers & { question: Question }) => {
-  const [editing, setEditing] = createSignal(false);
+  let editor: HTMLTextAreaElement | undefined;
+  let editButton: HTMLButtonElement | undefined;
+  const id = () => props.question.id;
+  const editing = () => !props.readonly && props.question.edit !== null;
+  const blank = () => (props.question.edit ?? "").trim() === "";
+  const start = () => {
+    props.onEdit(id());
+    onSettled(() => {
+      editor?.focus();
+      editor?.setSelectionRange(editor.value.length, editor.value.length);
+    });
+  };
+  const save = () => {
+    if (blank()) return;
+    props.onSave(id());
+    onSettled(() => editButton?.focus());
+  };
+  const cancel = () => {
+    props.onCancel(id());
+    onSettled(() => editButton?.focus());
+  };
   return (
-    <div class="thread-entry human unsent" data-kind="unsent">
+    <div class={["thread-entry human unsent", { editing: editing() }]} data-kind="unsent">
       <div class="thread-meta">
         <span>あなた</span>
         <span class="mini-badge">{ACTION_LABELS.question}</span>
-        <span class="unsent-mark">未送信</span>
+        <span class="unsent-mark">{editing() ? "未送信・編集中" : "未送信"}</span>
         <Show when={!props.readonly && !editing()}>
-          <button class="link-btn" onClick={() => setEditing(true)}>
+          <button ref={(el) => (editButton = el)} class="link-btn" disabled={props.sending} onClick={start}>
             編集
           </button>
-          <button class="link-btn" onClick={() => props.onRemove(props.question.id)}>
+          <button class="link-btn" disabled={props.sending} onClick={() => props.onRemove(id())}>
             削除
           </button>
         </Show>
       </div>
       <Show when={editing()} fallback={<div class="thread-body">{props.question.comment}</div>}>
-        <textarea
-          ref={(el) => queueMicrotask(() => el.focus())}
-          class="comment-input"
+        <GrowingTextarea
+          ref={(el) => (editor = el)}
           rows={2}
-          aria-label="未送信の質問を編集"
-          value={props.question.comment}
-          onInput={(e) => props.onEdit(props.question.id, e.currentTarget.value)}
+          label="未送信の質問を編集"
+          value={props.question.edit ?? ""}
+          onInput={(text) => props.onEdit(id(), text)}
           onKeyDown={(e) => {
-            if (!isPlainEnter(e)) return;
-            e.preventDefault();
-            e.currentTarget.blur();
-          }}
-          onBlur={() => {
-            setEditing(false);
-            props.onFinish(props.question.id);
+            if (isPlainEnter(e)) {
+              e.preventDefault();
+              save();
+            } else if (isPlainEscape(e)) {
+              e.preventDefault();
+              cancel();
+            }
           }}
         />
+        <div class="edit-actions">
+          <span class="edit-hint">Enter で保存、Esc でキャンセル</span>
+          <button class="btn small" onClick={cancel}>
+            キャンセル
+          </button>
+          <button class="btn small" disabled={blank()} onClick={save}>
+            保存
+          </button>
+        </div>
       </Show>
     </div>
   );
@@ -125,8 +158,10 @@ export const TopicThread = (props: Props) => (
           <UnsentQuestion
             question={q()}
             readonly={props.readonly}
+            sending={props.sending}
             onEdit={props.onEdit}
-            onFinish={props.onFinish}
+            onSave={props.onSave}
+            onCancel={props.onCancel}
             onRemove={props.onRemove}
           />
         )}

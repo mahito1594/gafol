@@ -13,6 +13,8 @@ type Props = {
   /** The chosen decision lacks an option and cannot be sent. */
   needsOption: boolean;
   readonly: boolean;
+  /** A submission is under way: what it contains must not change. */
+  sending: boolean;
   onChoose: (action: StatusAction, option: OptionId | null) => void;
   onReason: (text: string) => void;
   onWithdraw: () => void;
@@ -21,6 +23,7 @@ type Props = {
 export const TopicChoice = (props: Props) => {
   let reason: HTMLInputElement | undefined;
   const hasOptions = () => props.topic.options.length > 0;
+  const locked = () => props.readonly || props.sending;
   const decided = () => props.topic.status === "decided";
   const actions = (): readonly StatusAction[] =>
     hasOptions() ? ["investigate", "defer"] : ["decide", "investigate", "defer"];
@@ -41,7 +44,7 @@ export const TopicChoice = (props: Props) => {
           options={props.topic.options}
           selected={decided() ? props.topic.decided_option : (props.choice?.option ?? null)}
           decided={decided()}
-          disabled={props.readonly}
+          disabled={locked()}
           onSelect={(id) => choose("decide", id)}
         />
       </Show>
@@ -62,7 +65,7 @@ export const TopicChoice = (props: Props) => {
                   class={["act-btn", { [`active-${action}`]: props.choice?.action === action }]}
                   data-action={action}
                   aria-pressed={props.choice?.action === action ? "true" : "false"}
-                  disabled={props.readonly}
+                  disabled={locked()}
                   onClick={() => choose(action, null)}
                 >
                   {ACTION_LABELS[action]}
@@ -79,12 +82,12 @@ export const TopicChoice = (props: Props) => {
                   class="comment-input"
                   aria-label="理由（任意）"
                   placeholder="理由や条件（任意）"
-                  disabled={props.readonly}
+                  disabled={locked()}
                   value={c().reason}
                   onInput={(e) => props.onReason(e.currentTarget.value)}
                 />
                 <span class="unsent-mark">未送信</span>
-                <button class="link-btn" disabled={props.readonly} onClick={() => props.onWithdraw()}>
+                <button class="link-btn" disabled={locked()} onClick={() => props.onWithdraw()}>
                   取り消す
                 </button>
               </div>

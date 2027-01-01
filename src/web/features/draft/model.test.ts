@@ -6,12 +6,14 @@ import {
   activeChoice,
   addQuestion,
   badgeLabel,
+  cancelEdit,
   choose,
+  editingTopics,
   editQuestion,
   EMPTY_TOPIC_DRAFT,
-  finishQuestion,
   incompleteTopics,
   removeQuestion,
+  saveEdit,
   summarize,
   toResponses,
   typeReason,
@@ -51,12 +53,29 @@ describe("questions", () => {
     expect(addQuestion(d)).toBe(d);
   });
 
-  it("can be edited and removed one by one; one left empty is removed", () => {
+  it("can be removed one by one", () => {
+    expect(comments(removeQuestion(asked("a", "b", "c"), 1))).toEqual(["b", "c"]);
+  });
+
+  it("change only when the edit is saved", () => {
     const d = asked("a", "b", "c");
-    expect(comments(editQuestion(d, 2, "B"))).toEqual(["a", "B", "c"]);
-    expect(comments(removeQuestion(d, 1))).toEqual(["b", "c"]);
-    expect(comments(finishQuestion(d, 2))).toEqual(["a", "b", "c"]);
-    expect(comments(finishQuestion(editQuestion(d, 2, " "), 2))).toEqual(["a", "c"]);
+    expect(editQuestion(d, 2).questions[1]?.edit).toBe("b");
+    const typed = editQuestion(d, 2, " B\nB ");
+    expect(comments(typed)).toEqual(["a", "b", "c"]);
+    expect(comments(saveEdit(typed, 2))).toEqual(["a", "B\nB", "c"]);
+    expect(saveEdit(typed, 2).questions[1]?.edit).toBeNull();
+    expect(cancelEdit(typed, 2)).toEqual(d);
+  });
+
+  it("are not replaced by blank text", () => {
+    const blank = editQuestion(asked("a"), 1, " \n ");
+    expect(saveEdit(blank, 1)).toEqual(blank);
+  });
+
+  it("report the topics with an open edit", () => {
+    const open = editQuestion(asked("a", "b"), 2);
+    expect(editingTopics({ T1: asked("a"), T2: open }, board)).toEqual(["T2"]);
+    expect(editingTopics({ T2: cancelEdit(open, 2) }, board)).toEqual([]);
   });
 });
 
@@ -146,7 +165,8 @@ describe("labels", () => {
 
 describe("parseDrafts", () => {
   it("reads back what the store writes", () => {
-    const drafts = { T1: typeText(choose(asked("a", "b"), "decide", A), "half"), T2: EMPTY_TOPIC_DRAFT };
+    const edited = editQuestion(asked("a", "b"), 2, "b and");
+    const drafts = { T1: typeText(choose(edited, "decide", A), "half"), T2: EMPTY_TOPIC_DRAFT };
     expect(parseDrafts(JSON.stringify(drafts))).toEqual(drafts);
   });
 
@@ -161,6 +181,16 @@ describe("parseDrafts", () => {
       T2: typeText(EMPTY_TOPIC_DRAFT, "why?"),
       T3: choose(EMPTY_TOPIC_DRAFT, "defer"),
     });
+  });
+
+  it("turns line breaks of an earlier reason into spaces, but keeps those of a question", () => {
+    const text = JSON.stringify({
+      T1: { action: "decide", option: "A", comment: "cheap\nand\r\nvery\rfast" },
+      T2: { action: "question", option: null, comment: "why?\nhow?" },
+    });
+    const drafts = parseDrafts(text);
+    expect(drafts.T1?.choice?.reason).toBe("cheap and very fast");
+    expect(drafts.T2?.text).toBe("why?\nhow?");
   });
 
   it("drops what it cannot read and keeps the rest", () => {

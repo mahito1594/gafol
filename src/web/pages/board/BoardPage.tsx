@@ -3,12 +3,14 @@ import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import {
   activeChoice,
   addQuestion,
+  cancelEdit,
   choose,
+  editingTopics,
   editQuestion,
-  finishQuestion,
   incompleteTopics,
   needsOption,
   removeQuestion,
+  saveEdit,
   summarize,
   toResponses,
   typeReason,
@@ -34,6 +36,7 @@ export const BoardPage = () => {
   const [connected, setConnected] = createSignal(false);
   const [selectedId, setSelectedId] = createSignal<TopicId | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const [sending, setSending] = createSignal(false);
   const [notice, setNotice] = createSignal<Notice | null>(null);
   const [closing, setClosing] = createSignal<{ error: string | null } | null>(null);
   const theme = createTheme();
@@ -76,11 +79,26 @@ export const BoardPage = () => {
       flash({ kind: "error", text: `案を選んでください: ${incomplete.map((id) => `#${id}`).join(", ")}` });
       return;
     }
+    // Neither the old text nor an unsaved edit is clearly what should be sent.
+    const editing = editingTopics(sent, b);
+    if (editing.length > 0) {
+      setSelectedId(editing[0]!);
+      // Focusing scrolls to the edit. By the next frame the selected topic is
+      // shown and has been scrolled to its top.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(".thread-entry.editing textarea")?.focus());
+      flash({
+        kind: "error",
+        text: `編集中の質問を保存するかキャンセルしてください: ${editing.map((id) => `#${id}`).join(", ")}`,
+      });
+      return;
+    }
     const responses = toResponses(sent, b);
     if (responses.length === 0) return;
     setBusy(true);
+    setSending(true);
     const r = await api.submit(responses);
     setBusy(false);
+    setSending(false);
     if (r.ok) {
       drafts.clearSent(sent);
       accept(r.value);
@@ -155,13 +173,15 @@ export const BoardPage = () => {
                         needsOption={needsOption(draft(), t())}
                         questions={draft().questions}
                         readonly={readonly()}
+                        sending={sending()}
                         theme={theme.theme()}
                         onJump={setSelectedId}
                         onChoose={(action, option) => update((d) => choose(d, action, option))}
                         onReason={(text) => update((d) => typeReason(d, text))}
                         onWithdraw={() => update(withdrawChoice)}
                         onEditQuestion={(id, text) => update((d) => editQuestion(d, id, text))}
-                        onFinishQuestion={(id) => update((d) => finishQuestion(d, id))}
+                        onSaveEdit={(id) => update((d) => saveEdit(d, id))}
+                        onCancelEdit={(id) => update((d) => cancelEdit(d, id))}
                         onRemoveQuestion={(id) => update((d) => removeQuestion(d, id))}
                       />
                       <MessageDock

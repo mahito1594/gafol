@@ -27,7 +27,12 @@ export type Choice = {
 };
 
 /** A question added to the thread but not sent yet. */
-export type Question = { readonly id: number; readonly comment: string };
+export type Question = {
+  readonly id: number;
+  readonly comment: string;
+  /** Replacement text being written; null while the question is not being edited. */
+  readonly edit: string | null;
+};
 
 export type TopicDraft = {
   /** What is in the message input. */
@@ -52,25 +57,32 @@ export const addQuestion = (d: TopicDraft): TopicDraft => {
   const comment = d.text.trim();
   if (comment === "") return d;
   const id = Math.max(0, ...d.questions.map((q) => q.id)) + 1;
-  return { ...d, text: "", questions: [...d.questions, { id, comment }] };
+  return { ...d, text: "", questions: [...d.questions, { id, comment, edit: null }] };
 };
 
-export const editQuestion = (d: TopicDraft, id: number, comment: string): TopicDraft => ({
+const updateQuestion = (d: TopicDraft, id: number, f: (q: Question) => Question): TopicDraft => ({
   ...d,
-  questions: d.questions.map((q) => (q.id === id ? { ...q, comment } : q)),
+  questions: d.questions.map((q) => (q.id === id ? f(q) : q)),
 });
+
+/** Start editing with the question's own text, or go on with `text`. */
+export const editQuestion = (d: TopicDraft, id: number, text?: string): TopicDraft =>
+  updateQuestion(d, id, (q) => ({ ...q, edit: text ?? q.comment }));
+
+/** Replace the question by the edited text. Blank text is not saved; editing goes on. */
+export const saveEdit = (d: TopicDraft, id: number): TopicDraft =>
+  updateQuestion(d, id, (q) => {
+    const comment = q.edit?.trim();
+    return comment ? { ...q, comment, edit: null } : q;
+  });
+
+/** Stop editing and keep the question as it was. */
+export const cancelEdit = (d: TopicDraft, id: number): TopicDraft =>
+  updateQuestion(d, id, (q) => ({ ...q, edit: null }));
 
 export const removeQuestion = (d: TopicDraft, id: number): TopicDraft => ({
   ...d,
   questions: d.questions.filter((q) => q.id !== id),
-});
-
-const hasText = (q: Question): boolean => q.comment.trim() !== "";
-
-/** End editing a question: one left without text is removed. */
-export const finishQuestion = (d: TopicDraft, id: number): TopicDraft => ({
-  ...d,
-  questions: d.questions.filter((q) => q.id !== id || hasText(q)),
 });
 
 /** Make a choice. It replaces an earlier one but keeps the reason already written. */
@@ -92,8 +104,6 @@ export const withdrawChoice = (d: TopicDraft): TopicDraft => ({ ...d, choice: nu
 export const activeChoice = (d: TopicDraft, topic: Topic): Choice | null =>
   topic.status === "decided" ? null : d.choice;
 
-const unsentQuestions = (d: TopicDraft): readonly Question[] => d.questions.filter(hasText);
-
 /**
  * True for a decision that cannot be sent: the topic has options but none is
  * chosen (options were added after the choice was made).
@@ -109,6 +119,10 @@ const draftOf = (drafts: Drafts, topic: Topic): TopicDraft => drafts[topic.id] ?
 export const incompleteTopics = (drafts: Drafts, board: BoardState): TopicId[] =>
   board.topics.filter((t) => needsOption(draftOf(drafts, t), t)).map((t) => t.id);
 
+/** Topics with a question whose edit is neither saved nor cancelled, in board order. */
+export const editingTopics = (drafts: Drafts, board: BoardState): TopicId[] =>
+  board.topics.filter((t) => draftOf(drafts, t).questions.some((q) => q.edit !== null)).map((t) => t.id);
+
 /**
  * Unsent reactions as API responses: topics in board order and, within a
  * topic, the questions in the order added, then the choice.
@@ -116,8 +130,8 @@ export const incompleteTopics = (drafts: Drafts, board: BoardState): TopicId[] =
 export const toResponses = (drafts: Drafts, board: BoardState): SubmittedResponse[] =>
   board.topics.flatMap((t) => {
     const d = draftOf(drafts, t);
-    const questions = unsentQuestions(d).map(
-      (q): SubmittedResponse => ({ topic_id: t.id, action: "question", comment: q.comment.trim() }),
+    const questions = d.questions.map(
+      (q): SubmittedResponse => ({ topic_id: t.id, action: "question", comment: q.comment }),
     );
     const choice = activeChoice(d, t);
     if (!choice) return questions;
@@ -170,7 +184,7 @@ export const choiceLabel = (c: Choice): string =>
 
 /** Sidebar badge text, e.g. "◆ 決定:A +質問2" or "◆ 質問2"; null if nothing is unsent. */
 export const badgeLabel = (d: TopicDraft, topic: Topic): string | null => {
-  const questions = unsentQuestions(d).length;
+  const questions = d.questions.length;
   const choice = activeChoice(d, topic);
   if (choice) {
     const label = `◆ ${ACTION_LABELS[choice.action]}${choice.option !== null ? `:${choice.option}` : ""}`;
@@ -191,7 +205,7 @@ export type UnsentSummary = {
 
 export const summarize = (drafts: Drafts, board: BoardState): UnsentSummary => {
   const choices = board.topics.flatMap((t) => activeChoice(draftOf(drafts, t), t) ?? []);
-  const questions = board.topics.reduce((n, t) => n + unsentQuestions(draftOf(drafts, t)).length, 0);
+  const questions = board.topics.reduce((n, t) => n + draftOf(drafts, t).questions.length, 0);
   return {
     count: choices.length + questions,
     breakdown: [

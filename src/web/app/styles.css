@@ -489,13 +489,22 @@ table.comp-table tbody tr.chosen-row {
   padding: 7px 10px;
   font-family: var(--font-sans);
   font-size: 13px;
-  resize: vertical;
-  min-height: 38px;
-  max-height: 110px;
 }
 .comment-input:focus {
   outline: none;
   border-color: var(--accent);
+}
+/* The text area and a hidden copy of its text share one grid cell, so the
+   text area is as tall as the copy. Their box and font must be the same. */
+.growing { display: grid; flex: 1; min-width: 0; }
+.growing > textarea, .growing::after {
+  grid-area: 1 / 1; min-width: 0; max-height: 200px;
+  font: 13px/1.5 var(--font-sans); white-space: pre-wrap; overflow-wrap: break-word;
+}
+.growing > textarea { resize: none; }
+.growing::after {
+  content: attr(data-value) " "; box-sizing: border-box; visibility: hidden; overflow: hidden;
+  padding: 7px 10px; border: 1px solid transparent;
 }
 
 /* Slim Bottom Submit Bar (no duplicate chips) */
@@ -624,10 +633,14 @@ pre.payload {
 .thread-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 3px; }
 .thread-entry .diagram-box { margin-top: 8px; }
 .thread-entry.unsent { border: 2px dashed var(--amber); background: transparent; }
-.thread-entry.unsent .comment-input { width: 100%; min-width: 320px; margin-top: 5px; }
+.thread-entry.unsent.editing { width: 100%; max-width: none; }
+.thread-entry .growing { margin-top: 5px; }
+.edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.edit-hint { font-size: 12px; color: var(--text-muted); }
 .unsent-mark { color: var(--amber); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .link-btn { appearance: none; border: 0; padding: 0 2px; background: none; color: var(--accent); font: inherit; cursor: pointer; white-space: nowrap; }
-.link-btn:hover { text-decoration: underline; }
+.link-btn:hover:enabled { text-decoration: underline; }
+.link-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .opt-btn {
   appearance: none; border: 1px solid var(--border-strong); border-radius: 5px; padding: 3px 9px;
@@ -647,7 +660,7 @@ table.comp-table tr.passed-row { opacity: 0.45; }
   border: 2px dashed var(--amber); border-radius: var(--radius);
 }
 .choice-box strong { white-space: nowrap; }
-.choice-box .comment-input { min-width: 0; min-height: 0; }
+.choice-box .comment-input { min-width: 0; }
 .written-hint { font-size: 12.5px; color: var(--amber); }
 
 table.comp-table td { white-space: pre-wrap; }
