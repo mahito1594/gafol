@@ -26,11 +26,11 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.29.0",
+      "version": "12.31.0",
       "onFail": "download"
     }
   },
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.31.0",
   "devDependencies": {
     "@hono/node-server": "^2.1.13",
     "@solidjs/vite-plugin": "^3.0.1",
