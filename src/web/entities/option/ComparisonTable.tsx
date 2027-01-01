@@ -8,6 +8,8 @@ import type { OptionId, OptionItem } from "../../shared/api/types.ts";
 
 type Props = {
   options: readonly OptionItem[];
+  /** The option the agent currently recommends. */
+  recommended: OptionId | null;
   /** The option of the unsent or delivered decision. */
   selected: OptionId | null;
   decided: boolean;
@@ -52,7 +54,9 @@ export const ComparisonTable = (props: Props) => (
                   <Show when={props.decided && props.selected === o.id}>
                     <span class="decided-mark">決定</span>
                   </Show>
-                  {o.recommended ? <span class="rec-star">★ AI推奨</span> : null}
+                  <Show when={props.recommended === o.id}>
+                    <span class="rec-star">★ AI推奨</span>
+                  </Show>
                 </span>
               </td>
               <td>{o.label}</td>

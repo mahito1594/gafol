@@ -115,13 +115,13 @@ export const UNRESOLVED_STATUSES: readonly TopicStatus[] = [...UNDECIDED_STATUSE
 
 export const OptionItemSchema = v.object({
   id: OptionIdSchema,
-  recommended: v.optional(v.boolean(), false),
   label: NonEmptyTextSchema,
   gain: v.string(),
   lose: v.string(),
   break_cond: v.string(),
   reversibility: v.string(),
 });
+/** One row of the comparison table. Which row the AI recommends is `Topic.recommended_option`. */
 export type OptionItem = v.InferOutput<typeof OptionItemSchema>;
 
 export type EvidenceItem = {
@@ -181,6 +181,8 @@ export type Topic = TopicDecision & {
   readonly actor: Actor;
   readonly mermaid: string | null;
   readonly options: readonly OptionItem[];
+  /** The option the agent currently recommends (always one of `options`); null = none. */
+  readonly recommended_option: OptionId | null;
   readonly evidence: readonly EvidenceItem[];
   /**
    * The conversation, oldest first. The list is append-only, so an entry's

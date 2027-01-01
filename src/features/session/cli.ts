@@ -92,8 +92,9 @@ Output (stdout, JSON):
         "status": "open|investigating|proposed|decided|deferred|resolved|rejected",
         "decided_option": "A" | null, "decided_reason": "..." | null,
         "actor": "agent" | "human", "mermaid": "flowchart LR ..." | null,
-        "options": [{ "id": "A", "recommended": true, "label": "...", "gain": "...",
-                      "lose": "...", "break_cond": "...", "reversibility": "..." }],
+        "options": [{ "id": "A", "label": "...", "gain": "...", "lose": "...",
+                      "break_cond": "...", "reversibility": "..." }],
+        "recommended_option": "A" | null,
         "evidence": [{ "id": "E1", "level": "primary|docs|unverified", "text": "...", "ref": "..." }],
         "thread": [
           { "kind": "human_action", "seq": 9, "timestamp": "...", "actor": "human",

@@ -35,9 +35,13 @@ Options:
   --lose <text>           What we give up (失うもの)
   --break-cond <text>     When this option breaks down (破綻条件)
   --reversibility <text>  How easy it is to undo (可逆性), e.g. 高 / 中 / 低
-  --recommended           Mark as the AI recommendation (★ AI推奨)
+  --recommended           Recommend this option (★ AI推奨). A topic has a single
+                          recommendation, so it moves here from any other option.
+                          To move it between registered options or withdraw it,
+                          use \`gafol topic upsert --recommended | --clear-recommended\`
   --file <path|->         JSON instead of the flags above: one option object, an
-                          array of them, or { "options": [...] }; "-" = stdin
+                          array of them, or { "options": [...] }; "-" = stdin.
+                          At most one of them may have "recommended": true
   --session <id>          Target session
 
 File example:
@@ -49,7 +53,8 @@ File example:
       "break_cond": "...", "reversibility": "中" }
   ]
 
-Output (stdout, JSON): { "topic_id": "T1", "options": [ ...all options of the topic... ] }
+Output (stdout, JSON): { "topic_id": "T1", "recommended_option": "A" | null,
+                          "options": [ ...all options of the topic... ] }
 Exit codes: 0 ok, 1 duplicate id / unknown topic, 64 invalid input.`,
   run: (argv, ctx) => {
     const flags = parseFlags(argv, {
@@ -88,7 +93,11 @@ Exit codes: 0 ok, 1 duplicate id / unknown topic, 64 invalid input.`,
     const r = commit(target.value.paths, () => decideOptionAdd({ topic: topic.value, options: list }));
     if (!r.ok) return reportError(ctx, r.error);
     const t = r.value.board.topics.find((x) => x.id === topic.value);
-    printJson(ctx, { topic_id: topic.value, options: t?.options ?? [] });
+    printJson(ctx, {
+      topic_id: topic.value,
+      recommended_option: t?.recommended_option ?? null,
+      options: t?.options ?? [],
+    });
     return EXIT.ok;
   },
 };
