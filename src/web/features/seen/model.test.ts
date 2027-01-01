@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { project } from "../../../board/projection.ts";
 import { events, INIT, topic } from "../../../board/test-support.ts";
-import { hasNewReply, markSeen, parseSeen } from "./model.ts";
+import { hasNewReply, markSeen, mergeSeen, parseSeen } from "./model.ts";
 
 const ask = {
   event: "human_submit",
@@ -28,6 +28,13 @@ describe("hasNewReply", () => {
     expect(hasNewReply({}, after(ask, reply))).toBe(true);
     expect(hasNewReply({}, after(ask, reply, ask))).toBe(false);
     expect(hasNewReply({}, after())).toBe(false);
+  });
+});
+
+describe("mergeSeen", () => {
+  it("keeps every topic, and the later entry where both records have one", () => {
+    expect(mergeSeen({ T1: 5, T2: 2 }, { T2: 7, T3: 1 })).toEqual({ T1: 5, T2: 7, T3: 1 });
+    expect(mergeSeen({ T2: 7 }, { T2: 2 })).toEqual({ T2: 7 });
   });
 });
 

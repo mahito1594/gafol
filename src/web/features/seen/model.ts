@@ -10,6 +10,13 @@ export const markSeen = (seen: Seen, topic: Topic): Seen => {
   return seen[topic.id] === last ? seen : { ...seen, [topic.id]: last };
 };
 
+/** Both records together: a topic counts as seen up to the later entry of the two. */
+export const mergeSeen = (a: Seen, b: Seen): Seen => {
+  const merged: Record<string, number> = { ...a };
+  for (const [id, seq] of Object.entries(b)) merged[id] = Math.max(merged[id] ?? 0, seq);
+  return merged;
+};
+
 /**
  * True if the agent replied since the topic was last open. A topic without a
  * record (e.g. the board is opened in another browser) counts as seen up to

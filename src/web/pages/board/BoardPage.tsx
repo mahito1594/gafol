@@ -49,11 +49,21 @@ export const BoardPage = () => {
     drafts.hydrate(s.board.session_id);
     seen.hydrate(s.board.session_id);
     setSnapshot(s);
-    const open = s.board.topics.find((t) => t.id === openId());
+    markOpenSeen(s);
+  };
+  /** A reply that arrives while the tab is in the background is not seen until the human comes back. */
+  const markOpenSeen = (s: BoardSnapshot | undefined) => {
+    if (document.visibilityState !== "visible") return;
+    const open = s?.board.topics.find((t) => t.id === openId());
     if (open) seen.mark(open);
   };
 
   onSettled(() => subscribeBoard(accept, setConnected));
+  onSettled(() => {
+    const onVisible = () => markOpenSeen(snapshot());
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
 
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const flash = (n: Notice) => {
