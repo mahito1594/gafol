@@ -5,6 +5,23 @@ import { hasNewReply, markSeen, mergeSeen, parseSeen, type Seen } from "./model.
 
 const storageKey = (sessionId: string) => `gafol:seen:${sessionId}`;
 
+// Storage may be unavailable or full. Then the record lasts only as long as
+// the page; opening a topic or sending must not fail because of it.
+const load = (sessionId: string): Seen => {
+  try {
+    return parseSeen(localStorage.getItem(storageKey(sessionId)));
+  } catch {
+    return {};
+  }
+};
+const save = (sessionId: string, seen: Seen) => {
+  try {
+    localStorage.setItem(storageKey(sessionId), JSON.stringify(seen));
+  } catch {
+    // Kept in memory only.
+  }
+};
+
 export const createSeenStore = () => {
   const [seen, setSeen] = createSignal<Seen>({});
   let current: Seen = {};
@@ -15,7 +32,7 @@ export const createSeenStore = () => {
     hydrate: (sessionId: string) => {
       if (loadedFor === sessionId) return;
       loadedFor = sessionId;
-      current = parseSeen(localStorage.getItem(storageKey(sessionId)));
+      current = load(sessionId);
       setSeen(current);
     },
     /** The topic's thread is on screen. */
@@ -23,9 +40,19 @@ export const createSeenStore = () => {
       const next = markSeen(current, topic);
       if (next === current || loadedFor === undefined) return;
       // Another tab on the same session may have stored more since this one read it.
-      current = mergeSeen(parseSeen(localStorage.getItem(storageKey(loadedFor))), next);
+      current = mergeSeen(load(loadedFor), next);
       setSeen(current);
-      localStorage.setItem(storageKey(loadedFor), JSON.stringify(current));
+      save(loadedFor, current);
+    },
+    /** Take over what other tabs on the session record; returns the cleanup. */
+    followOtherTabs: () => {
+      const onStorage = (e: StorageEvent) => {
+        if (loadedFor === undefined || e.key !== storageKey(loadedFor)) return;
+        current = mergeSeen(current, parseSeen(e.newValue));
+        setSeen(current);
+      };
+      window.addEventListener("storage", onStorage);
+      return () => window.removeEventListener("storage", onStorage);
     },
     hasNewReply: (topic: Topic) => hasNewReply(seen(), topic),
   };

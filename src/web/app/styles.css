@@ -324,12 +324,7 @@ html, body {
   align-items: center;
   gap: 6px;
 }
-.breadcrumb a {
-  color: var(--accent);
-  text-decoration: none;
-  cursor: pointer;
-}
-.breadcrumb a:hover { text-decoration: underline; }
+.breadcrumb .link-btn { white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .status-pill {
   font-size: var(--text-sm);
   font-weight: 600;

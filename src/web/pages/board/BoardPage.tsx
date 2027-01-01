@@ -48,9 +48,17 @@ export const BoardPage = () => {
   const accept = (s: BoardSnapshot) => {
     drafts.hydrate(s.board.session_id);
     seen.hydrate(s.board.session_id);
+    const focused = document.activeElement?.closest<HTMLElement>(".card")?.dataset.topic;
     setSnapshot(s);
     markOpenSeen(s);
+    // A card that changes columns is a new element, so the old one takes the focus with it.
+    if (focused !== undefined) {
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) focusCard(focused);
+      });
+    }
   };
+  const focusCard = (id: string) => document.querySelector<HTMLElement>(`.card[data-topic="${id}"]`)?.focus();
   /** A reply that arrives while the tab is in the background is not seen until the human comes back. */
   const markOpenSeen = (s: BoardSnapshot | undefined) => {
     if (document.visibilityState !== "visible") return;
@@ -59,6 +67,7 @@ export const BoardPage = () => {
   };
 
   onSettled(() => subscribeBoard(accept, setConnected));
+  onSettled(() => seen.followOtherTabs());
   onSettled(() => {
     const onVisible = () => markOpenSeen(snapshot());
     document.addEventListener("visibilitychange", onVisible);
@@ -81,18 +90,19 @@ export const BoardPage = () => {
   };
 
   // Board and topic replace each other, which would drop the keyboard focus:
-  // it goes to the way back, and from there to the card that was opened.
+  // it goes to the way back, and from there to the card that was opened. The
+  // same holds for the link from a topic to its parent.
   const openTopic = (id: TopicId) => {
-    const fromBoard = openId() === null;
+    const moved = openId() !== id;
     setOpenId(id);
     const t = board()?.topics.find((x) => x.id === id);
     if (t) seen.mark(t);
-    if (fromBoard) requestAnimationFrame(() => document.getElementById("back-to-board")?.focus());
+    if (moved) requestAnimationFrame(() => document.getElementById("back-to-board")?.focus());
   };
   const backToBoard = () => {
     const id = openId();
     setOpenId(null);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`.card[data-topic="${id}"]`)?.focus());
+    if (id !== null) requestAnimationFrame(() => focusCard(id));
   };
 
   const submit = async () => {
@@ -104,6 +114,8 @@ export const BoardPage = () => {
     const incomplete = incompleteTopics(sent, b);
     if (incomplete.length > 0) {
       openTopic(incomplete[0]!);
+      // Focusing scrolls to the comparison table, by the next frame as below.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(".opt-btn:enabled")?.focus());
       flash({ kind: "error", text: `案を選んでください: ${incomplete.map((id) => `#${id}`).join(", ")}` });
       return;
     }
