@@ -187,6 +187,12 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       return fail("parent_cycle", `making ${e.parent_id} the parent of ${e.topic_id} creates a cycle`);
     }
   }
+  if (e.recommended_option != null && !existing?.options.some((o) => o.id === e.recommended_option)) {
+    return fail(
+      "option_not_found",
+      `option ${e.recommended_option} does not exist in topic ${e.topic_id}; only a registered option can be recommended`,
+    );
+  }
   if (!existing) {
     if (e.title === undefined) {
       return fail("title_required", `new topic ${e.topic_id} needs a title`);
@@ -200,6 +206,7 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       actor: e.actor,
       mermaid: e.mermaid ?? null,
       options: [],
+      recommended_option: null,
       evidence: [],
       thread: [],
       updated_at: e.timestamp,
@@ -216,6 +223,8 @@ const onTopicUpsert: Handler<"topic_upsert"> = (board, e) => {
       title: e.title ?? existing.title,
       summary: e.summary ?? existing.summary,
       mermaid: e.mermaid === undefined ? existing.mermaid : e.mermaid,
+      recommended_option:
+        e.recommended_option === undefined ? existing.recommended_option : e.recommended_option,
       actor: actorAfter(existing, decision.status, e.actor),
       updated_at: e.timestamp,
     }),
@@ -231,10 +240,12 @@ const onOptionAppend: Handler<"option_append"> = (board, e) => {
       `option ${e.option.id} already exists in topic ${e.topic_id}; options are append-only and immutable`,
     );
   }
+  const { recommended, ...option } = e.option;
   return ok(
     replaceTopic(board, {
       ...topic.value,
-      options: [...topic.value.options, e.option],
+      options: [...topic.value.options, option],
+      recommended_option: recommended ? option.id : topic.value.recommended_option,
       updated_at: e.timestamp,
     }),
   );

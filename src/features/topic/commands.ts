@@ -22,6 +22,7 @@ export const TopicUpsertInputSchema = v.strictObject({
   summary: v.optional(v.string()),
   status: v.optional(TopicStatusSchema),
   mermaid: v.optional(v.nullable(v.string())),
+  recommended: v.optional(v.nullable(OptionIdSchema)),
 });
 export type TopicUpsertInput = v.InferOutput<typeof TopicUpsertInputSchema>;
 
@@ -58,6 +59,7 @@ export const decideTopicUpsert = (
         ...(input.summary !== undefined ? { summary: input.summary } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.mermaid !== undefined ? { mermaid: input.mermaid } : {}),
+        ...(input.recommended !== undefined ? { recommended_option: input.recommended } : {}),
       },
     },
   ]);

@@ -43,12 +43,24 @@ const TopicUpsertBody = v.object({
   summary: v.optional(v.string()),
   status: v.optional(TopicStatusSchema),
   mermaid: v.optional(v.nullable(v.string())),
+  /** Moves the agent's recommendation to this option; null withdraws it. */
+  recommended_option: v.optional(v.nullable(OptionIdSchema)),
 });
+
+/**
+ * An option as it is appended. `recommended: true` moves the topic's
+ * recommendation to this option, so the last one appended wins.
+ */
+export const AppendedOptionSchema = v.object({
+  ...OptionItemSchema.entries,
+  recommended: v.optional(v.boolean(), false),
+});
+export type AppendedOption = v.InferOutput<typeof AppendedOptionSchema>;
 
 const OptionAppendBody = v.object({
   event: v.literal("option_append"),
   topic_id: TopicIdSchema,
-  option: OptionItemSchema,
+  option: AppendedOptionSchema,
 });
 
 export const EvidenceItemSchema = v.object({

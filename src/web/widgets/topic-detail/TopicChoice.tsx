@@ -42,6 +42,7 @@ export const TopicChoice = (props: Props) => {
       <Show when={hasOptions()}>
         <ComparisonTable
           options={props.topic.options}
+          recommended={props.topic.recommended_option}
           selected={decided() ? props.topic.decided_option : (props.choice?.option ?? null)}
           decided={decided()}
           disabled={locked()}

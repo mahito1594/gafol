@@ -212,6 +212,46 @@ describe("session flow", () => {
   });
 });
 
+describe("recommendation", () => {
+  const recommended = async () => (await gafol(["status"])).json.board.topics[0].recommended_option;
+
+  it("moves between registered options, to a new option, and away", async () => {
+    await setupBoard();
+    expect(await recommended()).toBe("B");
+    const moved = await gafol(["topic", "upsert", "--id", "T1", "--recommended", "A"]);
+    expect(moved.json.topic).toMatchObject({ recommended_option: "A", status: "proposed" });
+    const added = await gafol(["option", "add", "--topic", "T1", "--id", "D", "--label", "New", "--recommended"]);
+    expect(added.json.recommended_option).toBe("D");
+    await gafol(["topic", "upsert", "--id", "T1", "--clear-recommended"]);
+    expect(await recommended()).toBeNull();
+    await gafol(["topic", "upsert", "--file", "-"], JSON.stringify({ id: "T1", recommended: "B" }));
+    expect(await recommended()).toBe("B");
+    await gafol(["topic", "upsert", "--file", "-"], JSON.stringify({ id: "T1", recommended: null }));
+    expect(await recommended()).toBeNull();
+  });
+
+  it("appends nothing when the recommendation is invalid", async () => {
+    await setupBoard();
+    const { readFileSync } = await import("node:fs");
+    const { events: log } = await sessionPathsOf();
+    const before = readFileSync(log, "utf8");
+
+    const unknown = await gafol(["topic", "upsert", "--id", "T1", "--title", "x", "--recommended", "Z"]);
+    expect([unknown.code, unknown.json.error.code]).toEqual([1, "option_not_found"]);
+    const both = await gafol(["topic", "upsert", "--id", "T1", "--recommended", "A", "--clear-recommended"]);
+    expect([both.code, both.json.error.kind]).toEqual([64, "usage_error"]);
+    const row = { label: "x", gain: "", lose: "", break_cond: "", reversibility: "", recommended: true };
+    const rows = [{ ...row, id: "C" }, { ...row, id: "D" }];
+    for (const file of [rows, { options: rows }]) {
+      const two = await gafol(["option", "add", "--topic", "T1", "--file", "-"], JSON.stringify(file));
+      expect(two.code).toBe(64);
+      expect(two.json.error.message).toContain("only one option can be recommended");
+    }
+
+    expect(readFileSync(log, "utf8")).toBe(before);
+  });
+});
+
 describe("topic reply", () => {
   const threads = async () =>
     (await gafol(["status"])).json.board.topics.map((t: any) => [t.id, t.thread.map((e: any) => e.body)]);

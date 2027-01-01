@@ -57,6 +57,50 @@ describe("project", () => {
     ]);
   });
 
+  describe("recommendation", () => {
+    const recommend = (id: string | null) => ({ event: "topic_upsert", topic_id: "T1", recommended_option: id }) as const;
+    const recommended = (r: ReturnType<typeof board>) => r.board.topics[0]!.recommended_option;
+
+    it("keeps only the last recommended option of a log that recommends several", () => {
+      const r = board(INIT, topic("T1"), option("T1", "A", true), option("T1", "D", true), option("T1", "E"));
+      expect(codes(r)).toEqual([]);
+      expect(recommended(r)).toBe("D");
+      expect(r.board.topics[0]!.options.every((o) => !("recommended" in o))).toBe(true);
+    });
+
+    it("moves to a registered option, survives other edits, and can be withdrawn", () => {
+      const base = [INIT, topic("T1"), option("T1", "A", true), option("T1", "B")] as const;
+      expect(recommended(board(...base, recommend("B")))).toBe("B");
+      expect(recommended(board(...base, recommend("B"), topic("T1", { summary: "edited" })))).toBe("B");
+      expect(recommended(board(...base, recommend(null)))).toBeNull();
+    });
+
+    it("refuses an option the topic does not have, also on a new topic", () => {
+      const r = board(INIT, topic("T1"), option("T1", "A", true), recommend("Z"), topic("T2", { recommended_option: "A" }));
+      expect(codes(r)).toEqual(["option_not_found", "option_not_found"]);
+      expect(recommended(r)).toBe("A");
+    });
+
+    it("changes neither the human's decision nor the order of the options", () => {
+      const r = board(
+        INIT,
+        topic("T1"),
+        option("T1", "A", true),
+        option("T1", "B"),
+        { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "decide", chosen_option: "A" }] },
+        recommend("B"),
+      );
+      expect(codes(r)).toEqual([]);
+      expect(r.board.topics[0]).toMatchObject({
+        status: "decided",
+        decided_option: "A",
+        actor: "human",
+        recommended_option: "B",
+        options: [{ id: "A" }, { id: "B" }],
+      });
+    });
+  });
+
   it("checks that the parent exists and rejects cycles", () => {
     const r = board(
       INIT,

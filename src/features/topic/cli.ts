@@ -33,6 +33,7 @@ export const topicUpsertCommand: CliCommand = {
   help: `Usage: gafol topic upsert [--id <T1>] [--parent <T1>] --title <text>
                          [--summary <text>] [--status <status>]
                          [--mermaid <src> | --mermaid-file <path>]
+                         [--recommended <A> | --clear-recommended]
                          [--file <json|->] [--session <id>]
 
 Create a topic (one discussion point) or update an existing one. Only the
@@ -61,7 +62,14 @@ Options:
   --mermaid <src>       Mermaid source of the topic's diagram, used to judge it
                         (a diagram explaining one answer goes with the reply)
   --mermaid-file <path> Read the Mermaid source from a file ("-" = stdin)
-  --file <path|->       JSON with any of: id, parent, title, summary, status, mermaid
+  --recommended <id>    Move the AI recommendation (★ AI推奨) to this registered
+                        option. A topic has a single recommendation: when your
+                        opinion changes, move it, and say why with
+                        \`gafol topic reply\`. It never changes the status or
+                        the human's decision
+  --clear-recommended   Withdraw the recommendation
+  --file <path|->       JSON with any of: id, parent, title, summary, status,
+                        mermaid, recommended (an option id, or null to withdraw)
                         (flags override file values; "-" = stdin)
   --session <id>        Target session
 
@@ -73,6 +81,7 @@ Examples:
     --summary "Inside AuthGate or as a public route?"
   gafol topic upsert --parent T1 --title "Split out the reactions list"
   gafol topic upsert --id T1 --mermaid-file diagram.mmd
+  gafol topic upsert --id T1 --recommended B
   echo '{"id":"T2","summary":"updated"}' | gafol topic upsert --file -`,
   run: (argv, ctx) => {
     const flags = parseFlags(argv, {
@@ -83,11 +92,16 @@ Examples:
       status: { type: "string" },
       mermaid: { type: "string" },
       "mermaid-file": { type: "string" },
+      recommended: { type: "string" },
+      "clear-recommended": { type: "boolean" },
       file: { type: "string" },
       session: { type: "string" },
     });
     if (!flags.ok) return usageError(ctx, flags.error.message, "topic upsert");
     const f = flags.value.values;
+    if (f.recommended !== undefined && f["clear-recommended"]) {
+      return usageError(ctx, "pass either --recommended or --clear-recommended, not both", "topic upsert");
+    }
     if (f.mermaid !== undefined && f["mermaid-file"] !== undefined) {
       return usageError(ctx, "pass either --mermaid or --mermaid-file, not both", "topic upsert");
     }
@@ -108,6 +122,8 @@ Examples:
       ...(f.status !== undefined ? { status: f.status } : {}),
       ...(f.mermaid !== undefined ? { mermaid: f.mermaid } : {}),
       ...(mermaidFile ? { mermaid: mermaidFile.value } : {}),
+      ...(f.recommended !== undefined ? { recommended: f.recommended } : {}),
+      ...(f["clear-recommended"] ? { recommended: null } : {}),
     });
     if (!input.ok) return usageError(ctx, input.error.message, "topic upsert");
 
@@ -196,7 +212,8 @@ Use it to answer every "question" and to report on every "investigate" that
 \`gafol wait\` returns. Do not overwrite the topic's summary with the answer:
 the summary defines the question and stays as it is. When the answer changes
 the material for the decision, also update it with \`option add\`,
-\`evidence add\`, \`evidence update\` or \`topic upsert --mermaid\`.
+\`evidence add\`, \`evidence update\` or \`topic upsert --mermaid\`, and move
+your recommendation with \`topic upsert --recommended\` if it changed.
 
 A question can arrive together with a decision on the same topic. Answer it
 too, even though the topic is already decided; a reply never changes the
