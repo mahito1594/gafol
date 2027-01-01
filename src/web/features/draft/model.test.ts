@@ -148,12 +148,12 @@ describe("withoutSent", () => {
 });
 
 describe("labels", () => {
-  it("shows the breakdown in the sidebar badge", () => {
-    expect(badgeLabel(choose(EMPTY_TOPIC_DRAFT, "decide", A), t1)).toBe("◆ 決定:A");
-    expect(badgeLabel(choose(asked("a", "b"), "decide", A), t1)).toBe("◆ 決定:A +質問2");
-    expect(badgeLabel(choose(asked("a"), "defer"), t1)).toBe("◆ 保留 +質問1");
-    expect(badgeLabel(asked("a"), t1)).toBe("◆ 質問");
-    expect(badgeLabel(asked("a", "b"), t1)).toBe("◆ 質問2");
+  it("shows the breakdown in the card badge", () => {
+    expect(badgeLabel(choose(EMPTY_TOPIC_DRAFT, "decide", A), t1)).toBe("◆ 未送信：決定：案A");
+    expect(badgeLabel(choose(asked("a", "b"), "decide", A), t1)).toBe("◆ 未送信：決定：案A、質問 2");
+    expect(badgeLabel(choose(asked("a"), "defer"), t1)).toBe("◆ 未送信：保留、質問 1");
+    expect(badgeLabel(asked("a"), t1)).toBe("◆ 未送信：質問 1");
+    expect(badgeLabel(asked("a", "b"), t1)).toBe("◆ 未送信：質問 2");
     expect(badgeLabel(typeText(EMPTY_TOPIC_DRAFT, "half"), t1)).toBeNull();
   });
 

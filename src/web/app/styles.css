@@ -171,72 +171,88 @@ html, body {
   color: var(--text-muted);
 }
 
-/* Main 2-pane workspace */
+/* Workspace: the board, or one topic on the whole width */
 .main {
-  display: grid;
-  grid-template-columns: 300px 1fr;
+  display: flex;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
 }
 
-/* Left sidebar: pure topic tree + deferred */
-.sidebar {
-  background: var(--bg-elevated);
-  border-right: 1px solid var(--border);
+/* Board: one column per turn. Columns keep their width and the board scrolls sideways. */
+.board {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(16rem, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 16px;
+  overflow-x: auto;
+}
+.column {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
-  padding: 10px 10px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
-.lane-header {
-  font-size: var(--text-sm);
+.column-head {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 10px 14px;
+  font-size: var(--text-md);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
-  padding: 8px 8px 5px;
+}
+.column-head.you { color: var(--accent); }
+.column-cards {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 10px;
+}
+.card {
+  appearance: none;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.card:hover { background: var(--bg-hover); }
+.card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-.topic-item {
-  display: flex;
-  align-items: flex-start;
   gap: 8px;
-  padding: 8px 9px;
-  border-radius: 6px;
-  cursor: pointer;
-  border: 1px solid transparent;
-  margin-bottom: 3px;
 }
-.topic-item.child {
-  margin-left: 16px;
-  padding-left: 10px;
-  border-left: 2px solid var(--border);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.topic-item:hover { background: var(--bg-hover); }
-.topic-item.selected {
-  background: var(--bg-active);
-  border-color: var(--accent);
-}
-.topic-item.child.selected {
-  border-left-color: var(--accent);
-}
-.status-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.card-status {
+  padding: 1px 8px;
+  border-radius: 999px;
   font-size: var(--text-sm);
-  font-weight: 700;
-  flex-shrink: 0;
-  margin-top: 1px;
+  font-weight: 600;
+}
+.card-title {
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.card-parent {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 .st-open { background: var(--accent-bg); color: var(--accent); }
 .st-investigating { background: var(--amber-bg); color: var(--amber); }
@@ -245,31 +261,14 @@ html, body {
 .st-deferred { background: var(--bg-hover); color: var(--text-muted); }
 .st-resolved { background: var(--cyan-bg); color: var(--cyan); }
 
-.topic-meta {
-  min-width: 0;
-  flex: 1;
-}
-.topic-top-line {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  flex-wrap: wrap;
-}
 .topic-id {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
-.topic-name {
-  font-size: var(--text-md);
-  font-weight: 500;
-  color: var(--text);
-  word-break: break-word;
-}
 .mini-badges {
   display: flex;
   gap: 4px;
-  margin-top: 4px;
   flex-wrap: wrap;
 }
 .mini-badge {
@@ -280,22 +279,23 @@ html, body {
   color: var(--text-muted);
 }
 .mini-badge.warn { border-color: var(--amber); color: var(--amber); background: var(--amber-bg); }
-.mini-badge.queued { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); font-weight: 600; }
-.mini-badge.actor { border-color: var(--border); color: var(--text-dim); }
+.mini-badge.unsent { border: 1px dashed var(--amber); color: var(--amber); font-weight: 600; }
+.mini-badge.new { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); font-weight: 600; }
 
-.divider {
-  height: 1px;
-  background: var(--border);
-  margin: 10px 6px 4px;
-}
-
-/* Right detail pane */
+/* One topic */
 .detail-pane {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
   background: var(--bg);
+}
+.detail-nav {
+  flex-shrink: 0;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--border);
 }
 .detail-scroll {
   flex: 1;
@@ -464,7 +464,7 @@ table.comp-table tbody tr.chosen-row {
   margin-bottom: 10px;
 }
 
-/* Message input (docked at bottom of right pane) */
+/* Message input (docked below the topic) */
 .message-dock {
   display: flex;
   flex-shrink: 0;
@@ -604,10 +604,6 @@ pre.payload {
 }
 .gate-item strong { color: var(--amber); }
 
-@media (max-width: 820px) {
-  .main { grid-template-columns: 230px 1fr; }
-}
-
 /* ---- Additional components and states ------------------------------------ */
 .st-rejected { background: var(--bg-hover); color: var(--text-dim); }
 
@@ -620,13 +616,11 @@ pre.payload {
 .btn:disabled, .act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.small { font-size: var(--text-md); padding: 3px 8px; }
 
-/* Child indentation follows tree depth and is set inline. */
-.topic-item.child { margin-left: 0; }
-
 .topic-summary { color: var(--text-muted); font-size: var(--text-md); line-height: 1.7; white-space: pre-wrap; }
 .section-hint { font-size: var(--text-sm); font-weight: 400; color: var(--text-dim); text-transform: none; letter-spacing: 0; }
 .empty-note { color: var(--text-dim); font-size: var(--text-md); padding: 6px 8px; }
-.empty-board { color: var(--text-muted); }
+.empty-board { padding: 18px 24px; color: var(--text-muted); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .loading { display: flex; height: 100vh; align-items: center; justify-content: center; color: var(--text-muted); }
 
 .evidence-text { white-space: pre-wrap; }

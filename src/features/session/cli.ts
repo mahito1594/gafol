@@ -91,7 +91,7 @@ Output (stdout, JSON):
         "id": "T1", "parent_id": null, "title": "...", "summary": "...",
         "status": "open|investigating|proposed|decided|deferred|resolved|rejected",
         "decided_option": "A" | null, "decided_reason": "..." | null,
-        "actor": "agent" | "human", "mermaid": "flowchart LR ..." | null,
+        "actor": "agent" | "human", "status_seq": 8, "mermaid": "flowchart LR ..." | null,
         "options": [{ "id": "A", "label": "...", "gain": "...", "lose": "...",
                       "break_cond": "...", "reversibility": "..." }],
         "recommended_option": "A" | null,

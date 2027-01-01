@@ -128,6 +128,19 @@ describe("project", () => {
   });
 
   describe("status_change", () => {
+    it("records which event brought the topic into its current status", () => {
+      const at = (...log: Parameters<typeof board>) => board(...log).board.topics[0]!.status_seq;
+      const base = [INIT, topic("T1"), { event: "status_change", topic_id: "T1", status: "investigating" }] as const;
+      expect(at(INIT, topic("T1"))).toBe(2);
+      expect(at(...base)).toBe(3);
+      // Neither a reply nor the same status again is a change...
+      expect(at(...base, { event: "agent_reply", topic_id: "T1", body: "b" }, topic("T1", { status: "investigating" }))).toBe(3);
+      // ...but a human's request counts even if the topic already had that status.
+      expect(
+        at(...base, { event: "human_submit", actor: "human", responses: [{ topic_id: "T1", action: "investigate" }] }),
+      ).toBe(4);
+    });
+
     it("sets and clears the decision (human actor)", () => {
       const decided = board(INIT, topic("T1"), option("T1", "A"), {
         event: "status_change",
