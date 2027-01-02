@@ -11,6 +11,7 @@ gafol: `gafol --help` and each command's `--help`.
 | Plans, bugs, open questions, and what was agreed about them | [GitHub issues](https://github.com/mahito1594/gafol/issues) |
 | Why a change was made, and what was rejected | Commit message |
 | A decision local to one module | That module's leading comment |
+| How the UI looks and behaves, across screens | [docs/design.md](docs/design.md) |
 | How to use the CLI | The command's `--help` |
 | Rules for working in this repository | This file |
 
